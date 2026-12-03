@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Manifold Doble Cámara 90 cm — Visor 3D</title>
+
+  <!-- Fuente Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Import Map para Three.js y módulos oficiales -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 40%, #232730 0%, #171a20 50%, #0e1014 100%);
+      color: #f1f5f9;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    #canvas-container.pointer-hover {
+      cursor: pointer;
+    }
+
+    /* Tarjeta flotante de etiqueta */
+    .label-card {
+      transform: translate(-50%, 24px) scale(0.96);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease;
+    }
+
+    .label-card.visible {
+      transform: translate(-50%, 0) scale(1);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% {
+        box-shadow: 0 0 8px rgba(34, 211, 238, 0.8), 0 0 18px rgba(34, 211, 238, 0.35);
+      }
+      50% {
+        box-shadow: 0 0 14px rgba(34, 211, 238, 1), 0 0 28px rgba(34, 211, 238, 0.6);
+      }
+    }
+
+    .glow-dot {
+      animation: pulse-glow 2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <!-- Lienzo 3D -->
+  <div id="canvas-container" aria-label="Visor interactivo 3D de Manifold de Acero Inoxidable Doble Cámara"></div>
+
+  <!-- Encabezado superior izquierdo -->
+  <header class="fixed top-3 left-3 sm:top-5 sm:left-5 z-10 pointer-events-none max-w-[54vw] sm:max-w-md">
+    <div class="inline-flex flex-col gap-0.5 px-3 py-2 sm:px-4 sm:py-3 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/10 shadow-lg">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
+        <h1 class="text-xs sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">
+          Manifold Doble Cámara 90 cm
+        </h1>
+      </div>
+      <p class="text-[10px] sm:text-xs text-slate-400 leading-snug">
+        Toca una pieza para ver detalles &bull; Arrastra para rotar
+      </p>
+    </div>
+  </header>
+
+  <!-- Barra de controles superior derecha -->
+  <div class="fixed top-3 right-3 sm:top-5 sm:right-5 z-10 flex flex-wrap justify-end items-center gap-1.5 sm:gap-2 max-w-[44vw] sm:max-w-none">
+    <!-- Ver división interna (Modo Rayos X) -->
+    <button
+      id="btn-xray"
+      type="button"
+      title="Ver división interna (60 cm / 30 cm)"
+      aria-label="Ver división interna"
+      aria-pressed="false"
+      class="flex items-center gap-1.5 px-2.5 py-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 hover:border-white/25 text-slate-200 text-xs font-medium shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      <span class="hidden lg:inline">Ver división interna</span>
+    </button>
+
+    <!-- Alternar vista frontal / trasera -->
+    <button
+      id="btn-flip-view"
+      type="button"
+      title="Alternar vista frontal y trasera"
+      aria-label="Alternar vista frontal y trasera"
+      class="flex items-center gap-1.5 px-2.5 py-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 hover:border-white/25 text-slate-200 text-xs font-medium shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 2.1l4 4-4 4" />
+        <path d="M3 12.2v-2a4 4 0 0 1 4-4h12.8M7 21.9l-4-4 4-4" />
+        <path d="M21 11.8v2a4 4 0 0 1-4 4H4.2" />
+      </svg>
+      <span id="flip-view-label" class="hidden md:inline">Vista trasera</span>
+    </button>
+
+    <!-- Mostrar / Ocultar cuadrícula -->
+    <button
+      id="btn-toggle-grid"
+      type="button"
+      title="Mostrar u ocultar cuadrícula"
+      aria-label="Mostrar u ocultar cuadrícula"
+      aria-pressed="true"
+      class="flex items-center gap-1.5 px-2.5 py-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-cyan-400/35 text-cyan-300 text-xs font-medium shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+      </svg>
+      <span class="hidden md:inline">Cuadrícula</span>
+    </button>
+
+    <!-- Restablecer vista -->
+    <button
+      id="btn-reset-view"
+      type="button"
+      title="Restablecer vista"
+      aria-label="Restablecer vista"
+      class="flex items-center gap-1.5 px-2.5 py-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 hover:border-white/25 text-slate-200 text-xs font-medium shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      <span class="hidden md:inline">Restablecer</span>
+    </button>
+  </div>
+
+  <!-- Tarjeta flotante de etiqueta -->
+  <aside
+    id="label-card"
+    role="status"
+    aria-live="polite"
+    class="label-card fixed bottom-5 sm:bottom-7 left-1/2 z-20 w-[calc(100vw-1.5rem)] max-w-xl"
+  >
+    <div class="relative flex items-start sm:items-center justify-between gap-3 px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-cyan-400/45 shadow-[0_14px_42px_rgba(0,0,0,0.72),0_0_26px_rgba(34,211,238,0.16)]">
+      <div class="flex items-start gap-3 min-w-0">
+        <span class="glow-dot w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 mt-1.5"></span>
+
+        <div class="min-w-0">
+          <div class="text-[10px] sm:text-[11px] uppercase tracking-wider font-semibold text-cyan-400/90 mb-0.5">
+            Pieza seleccionada
+          </div>
+          <h2 id="label-title" class="text-sm sm:text-base font-semibold text-white leading-snug break-words">
+            <!-- Inyectado dinámicamente -->
+          </h2>
+          <p id="label-details" class="text-xs sm:text-[13px] text-slate-300 leading-relaxed mt-1">
+            <!-- Inyectado dinámicamente -->
+          </p>
+        </div>
+      </div>
+
+      <button
+        id="btn-close-label"
+        type="button"
+        title="Deseleccionar pieza"
+        aria-label="Deseleccionar pieza"
+        class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-colors shrink-0"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Indicador de carga inicial -->
+  <div id="loader" class="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#121419] transition-opacity duration-300">
+    <div class="w-9 h-9 rounded-full border-2 border-cyan-400/25 border-t-cyan-400 animate-spin mb-3"></div>
+    <p class="text-xs text-slate-400 tracking-wide">Construyendo modelo 3D...</p>
+  </div>
+
+  <!-- Aplicación 3D con Three.js -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =========================================================================
+    // 1. METADATOS DE PIEZAS Y ETIQUETAS EXACTAS
+    // =========================================================================
+    const PARTS_META = {
+      mainTube: {
+        id: 'mainTube',
+        label: 'Tubo acero inoxidable 6"',
+        details: 'Longitud total: 90 cm • Dividido en 60 cm y 30 cm con pared interna de acero inoxidable (evita mezcla de aguas)'
+      },
+      topNipples: {
+        id: 'topNipples',
+        label: 'Niples Roscados acero inoxidable 1 1/2"',
+        details: 'Entradas superiores • Total: 2 piezas (1 en cada extremo)'
+      },
+      bottomNipplesLarge: {
+        id: 'bottomNipplesLarge',
+        label: 'Niples Roscados acero inoxidable 1 1/2"',
+        details: 'Salidas inferiores • Total: 3 piezas • Separación: 20 cm entre piezas'
+      },
+      bottomNippleSmall: {
+        id: 'bottomNippleSmall',
+        label: 'Niple Roscado acero inoxidable 1/2"',
+        details: 'Salida inferior (extremo izquierdo, cámara 60 cm) • Total: 1 pieza'
+      },
+      expansionNipple: {
+        id: 'expansionNipple',
+        label: 'Niple Roscado acero inoxidable 1"',
+        details: 'Conexión: Vaso de expansión • Total: 1 pieza • Extremo izquierdo (cámara 60 cm)'
+      },
+      blindFlanges: {
+        id: 'blindFlanges',
+        label: 'Bridas ciegas de acero inoxidable 2"',
+        details: 'Para limpieza (1 en cámara de 60 cm y 1 en 30 cm) • Atornilladas con 4 tornillos y tuercas c/u'
+      },
+      wallBrackets: {
+        id: 'wallBrackets',
+        label: 'Ménsulas de soporte de acero inoxidable',
+        details: 'Fijación a pared • Total: 2 piezas • 2 barrenos pasantes c/u'
+      }
+    };
+
+    const COLORS = {
+      steelMain: 0xd6dde6,
+      steelBaffle: 0x38bdf8, // Tinte sutil en modo Rayos X para resaltar la pared interna
+      steelBracket: 0xcbd3dc,
+      steelFlange: 0xc8d0da,
+      steelBolt: 0xbcc5d0,
+      gasketDark: 0x262930,
+      selectEmissive: 0x00c8ff,
+      hoverEmissive: 0x38bdf8
+    };
+
+    // Escala real en metros: 1 unidad = 1 metro
+    // Eje X: -0.45 m a +0.45 m (longitud total 90 cm)
+    // División interna en X = +0.15 m (cámara izq: 60 cm, cámara der: 30 cm)
+    const DIMENSIONS = {
+      tubeTotalLength: 0.90,
+      tubeRadius: 0.084, // ~0.168 m diámetro exterior (6")
+      dividerX: 0.15,    // -0.45 + 0.60 = +0.15 m
+
+      // 2 Niples superiores 1 1/2" (entradas en extremos)
+      topNipplesX: [-0.31, 0.31],
+      nipple15OuterR: 0.024, // ~0.048 m diámetro exterior
+      nipple15InnerR: 0.0185,
+      nipple15VisibleH: 0.102,
+
+      // 3 Niples inferiores 1 1/2" (separación exacta 20 cm = 0.20 m)
+      bottomNipplesLargeX: [-0.13, 0.07, 0.27],
+
+      // 1 Niple inferior 1/2" (extremo izquierdo cámara 60 cm)
+      bottomNippleSmallX: -0.34,
+      nipple05OuterR: 0.0105, // ~0.021 m diámetro exterior
+      nipple05InnerR: 0.0072,
+      nipple05VisibleH: 0.068,
+
+      // 1 Niple lateral izquierdo 1" para Vaso de Expansión (centro de tapa izquierda)
+      nipple10OuterR: 0.0167, // ~0.0334 m diámetro exterior (1")
+      nipple10InnerR: 0.0125,
+      nipple10VisibleH: 0.080,
+
+      // 2 Bridas ciegas 2" al frente (+Z), centradas en cada cámara
+      flangesX: [-0.15, 0.30],
+      flangeNozzleOuterR: 0.030,
+      flangeNozzleInnerR: 0.024,
+      flangeOuterR: 0.068,
+      flangeBoltCircleR: 0.050,
+      flangeBoltHoleR: 0.0082,
+      flangeRaisedFaceR: 0.037,
+
+      // 2 Ménsulas de soporte trasero (-Z)
+      bracketsX: [-0.22, 0.22],
+      bracketWidth: 0.052,
+      bracketThickness: 0.012,
+      bracketTopY: 0.36,
+      bracketBottomY: -0.30,
+      bracketFrontZ: -0.128,
+      bracketHoleRadius: 0.0082
+    };
+
+    // Referencias DOM
+    const container = document.getElementById('canvas-container');
+    const labelCard = document.getElementById('label-card');
+    const labelTitle = document.getElementById('label-title');
+    const labelDetails = document.getElementById('label-details');
+    const btnXray = document.getElementById('btn-xray');
+    const btnFlipView = document.getElementById('btn-flip-view');
+    const flipViewLabel = document.getElementById('flip-view-label');
+    const btnToggleGrid = document.getElementById('btn-toggle-grid');
+    const btnResetView = document.getElementById('btn-reset-view');
+    const btnCloseLabel = document.getElementById('btn-close-label');
+    const loader = document.getElementById('loader');
+
+    // Estado de la escena
+    let scene, camera, renderer, controls, gridHelper;
+    let mainTubeMaterial, internalBaffleMaterial, internalGuidesGroup;
+    let selectedPartId = null;
+    let hoveredPartId = null;
+    let isAnimatingCamera = false;
+    let isRearView = false;
+    let isXrayMode = false;
+    const clock = new THREE.Clock();
+
+    const defaultTarget = new THREE.Vector3(0, 0.01, 0);
+    const targetCamPos = new THREE.Vector3();
+    const targetLookAt = new THREE.Vector3().copy(defaultTarget);
+
+    // Registro de mallas interactuables y materiales por grupo lógico
+    const interactableMeshes = [];
+    const partMaterialsMap = {
+      mainTube: [],
+      topNipples: [],
+      bottomNipplesLarge: [],
+      bottomNippleSmall: [],
+      expansionNipple: [],
+      blindFlanges: [],
+      wallBrackets: []
+    };
+
+    /**
+     * Crea un material de acero inoxidable y lo asocia a un partId para resaltado grupal.
+     */
+    function createPartMaterial(partId, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: opts.color ?? COLORS.steelMain,
+        metalness: opts.metalness ?? 0.88,
+        roughness: opts.roughness ?? 0.24,
+        envMapIntensity: opts.envMapIntensity ?? 1.35,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0
+      });
+      partMaterialsMap[partId].push(mat);
+      return mat;
+    }
+
+    // =========================================================================
+    // 2. GENERADORES DE GEOMETRÍA INDUSTRIAL REALISTA
+    // =========================================================================
+
+    /**
+     * Tubo principal horizontal con tapas hemisféricas continuas (cápsula).
+     */
+    function createMainTubeGeometry(radius, totalLength) {
+      const straightLength = totalLength - 2 * radius;
+      const halfStraight = straightLength / 2;
+      const capSegments = 28;
+      const points = [];
+
+      for (let i = 0; i <= capSegments; i++) {
+        const angle = -Math.PI / 2 + (i / capSegments) * (Math.PI / 2);
+        const r = Math.max(0.0001, Math.cos(angle) * radius);
+        const y = -halfStraight + Math.sin(angle) * radius;
+        points.push(new THREE.Vector2(r, y));
+      }
+
+      for (let i = 0; i <= capSegments; i++) {
+        const angle = (i / capSegments) * (Math.PI / 2);
+        const r = Math.max(0.0001, Math.cos(angle) * radius);
+        const y = halfStraight + Math.sin(angle) * radius;
+        points.push(new THREE.Vector2(r, y));
+      }
+
+      const geometry = new THREE.LatheGeometry(points, 72);
+      geometry.rotateZ(Math.PI / 2); // Alinear a lo largo del eje X
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
+    /**
+     * Niple roscado hueco con cordón de soldadura en la base y surcos de rosca reales.
+     */
+    function createThreadedNippleGeometry({
+      outerR,
+      innerR,
+      embedDepth,
+      visibleHeight,
+      threadCount,
+      threadLength,
+      threadDepth,
+      weldRadius,
+      radialSegments = 48
+    }) {
+      const pts = [];
+      const yBase = -embedDepth;
+      const ySurface = 0;
+      const yTop = visibleHeight;
+      const chamfer = (outerR - innerR) * 0.26;
+
+      pts.push(new THREE.Vector2(0.0002, yBase));
+      pts.push(new THREE.Vector2(outerR, yBase));
+      pts.push(new THREE.Vector2(outerR, ySurface - weldRadius * 0.6));
+
+      // Cordón de soldadura en la unión con el tubo
+      const weldSteps = 8;
+      for (let i = 0; i <= weldSteps; i++) {
+        const t = i / weldSteps;
+        const r = outerR + Math.sin(t * Math.PI) * weldRadius * 0.85;
+        const y = (ySurface - weldRadius * 0.5) + t * (weldRadius * 2.1);
+        pts.push(new THREE.Vector2(r, y));
+      }
+
+      // Cuerpo liso hasta el inicio de la rosca
+      const threadStart = yTop - threadLength;
+      pts.push(new THREE.Vector2(outerR, threadStart));
+
+      // Surcos de rosca
+      const pitch = (threadLength - chamfer) / threadCount;
+      for (let i = 0; i < threadCount; i++) {
+        const y0 = threadStart + i * pitch;
+        pts.push(new THREE.Vector2(outerR - threadDepth, y0 + pitch * 0.35));
+        pts.push(new THREE.Vector2(outerR - threadDepth, y0 + pitch * 0.50));
+        pts.push(new THREE.Vector2(outerR, y0 + pitch * 0.85));
+        pts.push(new THREE.Vector2(outerR, y0 + pitch));
+      }
+
+      // Chaflán superior y cavidad interior hueca
+      pts.push(new THREE.Vector2(outerR - chamfer, yTop));
+      pts.push(new THREE.Vector2(innerR + chamfer * 0.45, yTop));
+      pts.push(new THREE.Vector2(innerR, yTop - chamfer * 0.6));
+      pts.push(new THREE.Vector2(innerR, ySurface - embedDepth * 0.35));
+      pts.push(new THREE.Vector2(0.0002, ySurface - embedDepth * 0.35));
+
+      const geometry = new THREE.LatheGeometry(pts, radialSegments);
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
+    /**
+     * Placa vertical trasera de ménsula con 2 barrenos pasantes reales (1 en cada extremo).
+     */
+    function createWallBracketPlateGeometry() {
+      const halfW = DIMENSIONS.bracketWidth / 2;
+      const topY = DIMENSIONS.bracketTopY;
+      const botY = DIMENSIONS.bracketBottomY;
+      const rCorner = 0.006;
+
+      const shape = new THREE.Shape();
+      shape.moveTo(-halfW + rCorner, botY);
+      shape.lineTo(halfW - rCorner, botY);
+      shape.quadraticCurveTo(halfW, botY, halfW, botY + rCorner);
+      shape.lineTo(halfW, topY - rCorner);
+      shape.quadraticCurveTo(halfW, topY, halfW - rCorner, topY);
+      shape.lineTo(-halfW + rCorner, topY);
+      shape.quadraticCurveTo(-halfW, topY, -halfW, topY - rCorner);
+      shape.lineTo(-halfW, botY + rCorner);
+      shape.quadraticCurveTo(-halfW, botY, -halfW + rCorner, botY);
+
+      // Barreno superior
+      const topHole = new THREE.Path();
+      topHole.absarc(0, topY - 0.042, DIMENSIONS.bracketHoleRadius, 0, Math.PI * 2, true);
+      shape.holes.push(topHole);
+
+      // Barreno inferior
+      const bottomHole = new THREE.Path();
+      bottomHole.absarc(0, botY + 0.042, DIMENSIONS.bracketHoleRadius, 0, Math.PI * 2, true);
+      shape.holes.push(bottomHole);
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: DIMENSIONS.bracketThickness,
+        bevelEnabled: true,
+        bevelThickness: 0.0012,
+        bevelSize: 0.0012,
+        bevelSegments: 2,
+        curveSegments: 32
+      });
+      geo.translate(0, 0, DIMENSIONS.bracketFrontZ - DIMENSIONS.bracketThickness);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    /**
+     * Cartela/tirante diagonal superior (~45°) unido a la placa vertical y al tubo principal.
+     */
+    function createDiagonalBraceGeometry() {
+      const zPlate = DIMENSIONS.bracketFrontZ;
+      const braceThicknessX = 0.020;
+
+      const shape = new THREE.Shape();
+      shape.moveTo(zPlate, 0.215);
+      shape.lineTo(-0.002, 0.088);
+      shape.lineTo(-0.014, 0.068);
+      shape.lineTo(-0.046, 0.072);
+      shape.lineTo(zPlate, 0.158);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: braceThicknessX,
+        bevelEnabled: true,
+        bevelThickness: 0.0012,
+        bevelSize: 0.0012,
+        bevelSegments: 2
+      });
+      geo.translate(0, 0, -braceThicknessX / 2);
+      geo.rotateY(-Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    /**
+     * Disco de brida con 4 barrenos a 45°, 135°, 225°, 315°.
+     */
+    function createFlangeDiscGeometry(outerR, thickness, boltCircleR, boltHoleR, boreRadius = 0) {
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+
+      if (boreRadius > 0) {
+        const centerHole = new THREE.Path();
+        centerHole.absarc(0, 0, boreRadius, 0, Math.PI * 2, true);
+        shape.holes.push(centerHole);
+      }
+
+      const boltAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+      for (const ang of boltAngles) {
+        const hole = new THREE.Path();
+        hole.absarc(
+          Math.cos(ang) * boltCircleR,
+          Math.sin(ang) * boltCircleR,
+          boltHoleR,
+          0,
+          Math.PI * 2,
+          true
+        );
+        shape.holes.push(hole);
+      }
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: true,
+        bevelThickness: 0.0013,
+        bevelSize: 0.0013,
+        bevelSegments: 2,
+        curveSegments: 48
+      });
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    /**
+     * Cara realzada (Raised Face) con ranuras concéntricas maquinadas.
+     */
+    function createRaisedFaceGeometry(radius, height) {
+      const pts = [];
+      const grooves = 14;
+      const grooveDepth = 0.00042;
+      const usableR = radius - 0.003;
+
+      pts.push(new THREE.Vector2(0.0001, height));
+      for (let i = 1; i <= grooves; i++) {
+        const rOuter = (i / grooves) * usableR;
+        const rMid = ((i - 0.5) / grooves) * usableR;
+        pts.push(new THREE.Vector2(rMid, height - grooveDepth));
+        pts.push(new THREE.Vector2(rOuter, height));
+      }
+
+      pts.push(new THREE.Vector2(radius - 0.001, height));
+      pts.push(new THREE.Vector2(radius, height - 0.001));
+      pts.push(new THREE.Vector2(radius, 0));
+
+      const geo = new THREE.LatheGeometry(pts, 64);
+      geo.rotateX(Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    /**
+     * Crea un Sprite con etiqueta de cota nítida para el modo "Ver división interna".
+     */
+    function createDimensionSprite(text, bgColor = 'rgba(15, 23, 42, 0.88)', borderColor = '#22d3ee') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 84;
+      const ctx = canvas.getContext('2d');
+
+      // Fondo redondeado
+      const r = 18;
+      ctx.fillStyle = bgColor;
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, r);
+      ctx.fill();
+      ctx.stroke();
+
+      // Texto
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 32px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.16, 0.052, 1);
+      sprite.renderOrder = 10;
+      return sprite;
+    }
+
+    // =========================================================================
+    // 3. CONSTRUCCIÓN COMPLETA DEL MANIFOLD DOBLE CÁMARA
+    // =========================================================================
+    function registerMesh(mesh, partId) {
+      mesh.userData.partId = partId;
+      interactableMeshes.push(mesh);
+      return mesh;
+    }
+
+    function buildManifoldModel() {
+      const rootGroup = new THREE.Group();
+      scene.add(rootGroup);
+
+      // -----------------------------------------------------------------------
+      // 1. TUBO PRINCIPAL HORIZONTAL 6" x 90 cm + PARED INTERNA EN X = +0.15 m
+      // -----------------------------------------------------------------------
+      mainTubeMaterial = createPartMaterial('mainTube', {
+        color: COLORS.steelMain,
+        metalness: 0.89,
+        roughness: 0.22
+      });
+      const mainTubeGeo = createMainTubeGeometry(
+        DIMENSIONS.tubeRadius,
+        DIMENSIONS.tubeTotalLength
+      );
+      const mainTubeMesh = new THREE.Mesh(mainTubeGeo, mainTubeMaterial);
+      mainTubeMesh.name = 'TuboPrincipal6_90cm';
+      rootGroup.add(registerMesh(mainTubeMesh, 'mainTube'));
+
+      // Sutil cordón de soldadura perimetral exterior en X = +0.15 m
+      const seamWeldMat = createPartMaterial('mainTube', {
+        color: 0xc2cbd6,
+        metalness: 0.85,
+        roughness: 0.34
+      });
+      const seamWeldGeo = new THREE.TorusGeometry(DIMENSIONS.tubeRadius + 0.0005, 0.0026, 16, 64);
+      seamWeldGeo.rotateY(Math.PI / 2);
+      const seamWeldMesh = new THREE.Mesh(seamWeldGeo, seamWeldMat);
+      seamWeldMesh.position.set(DIMENSIONS.dividerX, 0, 0);
+      rootGroup.add(registerMesh(seamWeldMesh, 'mainTube'));
+
+      // Pared divisoria interna sólida de acero inoxidable en X = +0.15 m
+      internalBaffleMaterial = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.82,
+        roughness: 0.28,
+        envMapIntensity: 1.2,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0
+      });
+      const baffleGeo = new THREE.CylinderGeometry(
+        DIMENSIONS.tubeRadius - 0.002,
+        DIMENSIONS.tubeRadius - 0.002,
+        0.008,
+        64
+      );
+      baffleGeo.rotateZ(Math.PI / 2);
+      const baffleMesh = new THREE.Mesh(baffleGeo, internalBaffleMaterial);
+      baffleMesh.position.set(DIMENSIONS.dividerX, 0, 0);
+      baffleMesh.name = 'ParedDivisoriaInterna';
+      rootGroup.add(baffleMesh);
+
+      // Grupo de cotas visuales (solo visible en modo "Ver división interna")
+      internalGuidesGroup = new THREE.Group();
+      internalGuidesGroup.visible = false;
+
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+      const guideY = 0.235;
+
+      // Línea de cota cámara 60 cm (X = -0.45 a +0.15)
+      const pts60 = [
+        new THREE.Vector3(-0.45, guideY - 0.015, 0),
+        new THREE.Vector3(-0.45, guideY + 0.015, 0),
+        new THREE.Vector3(-0.45, guideY, 0),
+        new THREE.Vector3(0.145, guideY, 0),
+        new THREE.Vector3(0.145, guideY + 0.015, 0),
+        new THREE.Vector3(0.145, guideY - 0.015, 0)
+      ];
+      internalGuidesGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts60), lineMat));
+
+      // Línea de cota cámara 30 cm (X = +0.15 a +0.45)
+      const pts30 = [
+        new THREE.Vector3(0.155, guideY - 0.015, 0),
+        new THREE.Vector3(0.155, guideY + 0.015, 0),
+        new THREE.Vector3(0.155, guideY, 0),
+        new THREE.Vector3(0.45, guideY, 0),
+        new THREE.Vector3(0.45, guideY + 0.015, 0),
+        new THREE.Vector3(0.45, guideY - 0.015, 0)
+      ];
+      internalGuidesGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts30), lineMat));
+
+      const sprite60 = createDimensionSprite('60 cm');
+      sprite60.position.set(-0.15, guideY + 0.042, 0);
+      internalGuidesGroup.add(sprite60);
+
+      const sprite30 = createDimensionSprite('30 cm');
+      sprite30.position.set(0.30, guideY + 0.042, 0);
+      internalGuidesGroup.add(sprite30);
+
+      const spriteWall = createDimensionSprite('Pared interna', 'rgba(8, 51, 68, 0.92)', '#38bdf8');
+      spriteWall.scale.set(0.20, 0.052, 1);
+      spriteWall.position.set(DIMENSIONS.dividerX, -0.225, 0.06);
+      internalGuidesGroup.add(spriteWall);
+
+      rootGroup.add(internalGuidesGroup);
+
+      // -----------------------------------------------------------------------
+      // 2. NIPLES SUPERIORES DE ENTRADA 1 1/2" (2 piezas: X = -0.31 y +0.31)
+      // -----------------------------------------------------------------------
+      const matTopNipples = createPartMaterial('topNipples', {
+        color: COLORS.steelMain,
+        metalness: 0.88,
+        roughness: 0.24
+      });
+      const nipple15Geo = createThreadedNippleGeometry({
+        outerR: DIMENSIONS.nipple15OuterR,
+        innerR: DIMENSIONS.nipple15InnerR,
+        embedDepth: 0.024,
+        visibleHeight: DIMENSIONS.nipple15VisibleH,
+        threadCount: 7,
+        threadLength: 0.034,
+        threadDepth: 0.0014,
+        weldRadius: 0.0036,
+        radialSegments: 52
+      });
+
+      for (const tx of DIMENSIONS.topNipplesX) {
+        const mesh = new THREE.Mesh(nipple15Geo, matTopNipples);
+        mesh.position.set(tx, DIMENSIONS.tubeRadius, 0);
+        rootGroup.add(registerMesh(mesh, 'topNipples'));
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. NIPLES INFERIORES DE SALIDA 1 1/2" (3 piezas: -0.13, +0.07, +0.27)
+      // -----------------------------------------------------------------------
+      const matBottomLarge = createPartMaterial('bottomNipplesLarge', {
+        color: COLORS.steelMain,
+        metalness: 0.88,
+        roughness: 0.24
+      });
+      const bottomLargeGeo = nipple15Geo.clone();
+      bottomLargeGeo.rotateX(Math.PI); // Apuntar hacia abajo (-Y)
+
+      for (const bx of DIMENSIONS.bottomNipplesLargeX) {
+        const mesh = new THREE.Mesh(bottomLargeGeo, matBottomLarge);
+        mesh.position.set(bx, -DIMENSIONS.tubeRadius, 0);
+        rootGroup.add(registerMesh(mesh, 'bottomNipplesLarge'));
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. NIPLE INFERIOR DE SALIDA 1/2" (1 pieza: X = -0.34 m)
+      // -----------------------------------------------------------------------
+      const matBottomSmall = createPartMaterial('bottomNippleSmall', {
+        color: COLORS.steelMain,
+        metalness: 0.88,
+        roughness: 0.25
+      });
+      const bottomSmallGeo = createThreadedNippleGeometry({
+        outerR: DIMENSIONS.nipple05OuterR,
+        innerR: DIMENSIONS.nipple05InnerR,
+        embedDepth: 0.020,
+        visibleHeight: DIMENSIONS.nipple05VisibleH,
+        threadCount: 6,
+        threadLength: 0.024,
+        threadDepth: 0.0009,
+        weldRadius: 0.0024,
+        radialSegments: 36
+      });
+      bottomSmallGeo.rotateX(Math.PI);
+
+      const smallNippleMesh = new THREE.Mesh(bottomSmallGeo, matBottomSmall);
+      smallNippleMesh.position.set(DIMENSIONS.bottomNippleSmallX, -DIMENSIONS.tubeRadius, 0);
+      rootGroup.add(registerMesh(smallNippleMesh, 'bottomNippleSmall'));
+
+      // -----------------------------------------------------------------------
+      // 4B. NIPLE LATERAL IZQUIERDO 1" — VASO DE EXPANSIÓN (X = -0.45, Y = 0, Z = 0)
+      // -----------------------------------------------------------------------
+      const matExpansionNipple = createPartMaterial('expansionNipple', {
+        color: COLORS.steelMain,
+        metalness: 0.88,
+        roughness: 0.24
+      });
+      const expansionNippleGeo = createThreadedNippleGeometry({
+        outerR: DIMENSIONS.nipple10OuterR,
+        innerR: DIMENSIONS.nipple10InnerR,
+        embedDepth: 0.022,
+        visibleHeight: DIMENSIONS.nipple10VisibleH,
+        threadCount: 7,
+        threadLength: 0.028,
+        threadDepth: 0.0011,
+        weldRadius: 0.0030,
+        radialSegments: 44
+      });
+      expansionNippleGeo.rotateZ(Math.PI / 2); // Apuntar horizontalmente hacia la izquierda (-X)
+
+      const expansionNippleMesh = new THREE.Mesh(expansionNippleGeo, matExpansionNipple);
+      expansionNippleMesh.name = 'NipleVasoExpansion1';
+      expansionNippleMesh.position.set(-DIMENSIONS.tubeTotalLength / 2, 0, 0);
+      rootGroup.add(registerMesh(expansionNippleMesh, 'expansionNipple'));
+
+      // -----------------------------------------------------------------------
+      // 5. BRIDAS CIEGAS DE LIMPIEZA 2" (2 piezas al frente +Z: X = -0.15, +0.30)
+      // -----------------------------------------------------------------------
+      const matFlange = createPartMaterial('blindFlanges', {
+        color: COLORS.steelFlange,
+        metalness: 0.87,
+        roughness: 0.27
+      });
+      const matFlangeFace = createPartMaterial('blindFlanges', {
+        color: 0xdbe3ec,
+        metalness: 0.91,
+        roughness: 0.22
+      });
+      const matBolt = createPartMaterial('blindFlanges', {
+        color: COLORS.steelBolt,
+        metalness: 0.90,
+        roughness: 0.26
+      });
+      const matGasket = createPartMaterial('blindFlanges', {
+        color: COLORS.gasketDark,
+        metalness: 0.12,
+        roughness: 0.86,
+        envMapIntensity: 0.4
+      });
+
+      // Geometrías reutilizables para ambas bridas ciegas
+      const nozzleLen = 0.064;
+      const nozzleGeo = new THREE.CylinderGeometry(
+        DIMENSIONS.flangeNozzleOuterR,
+        DIMENSIONS.flangeNozzleOuterR,
+        nozzleLen,
+        48
+      );
+      nozzleGeo.rotateX(Math.PI / 2);
+
+      const nozzleWeldGeo = new THREE.TorusGeometry(DIMENSIONS.flangeNozzleOuterR + 0.001, 0.004, 16, 48);
+
+      const rearFlangeZ = 0.118;
+      const rearFlangeThick = 0.014;
+      const rearFlangeGeo = createFlangeDiscGeometry(
+        DIMENSIONS.flangeOuterR,
+        rearFlangeThick,
+        DIMENSIONS.flangeBoltCircleR,
+        DIMENSIONS.flangeBoltHoleR,
+        DIMENSIONS.flangeNozzleInnerR
+      );
+
+      const gasketThick = 0.003;
+      const gasketZ = rearFlangeZ + rearFlangeThick + 0.0013 + gasketThick / 2;
+      const gasketGeo = new THREE.CylinderGeometry(0.045, 0.045, gasketThick, 48);
+      gasketGeo.rotateX(Math.PI / 2);
+
+      const blindFlangeThick = 0.016;
+      const blindFlangeZ = gasketZ + gasketThick / 2 + 0.0013;
+      const blindFlangeGeo = createFlangeDiscGeometry(
+        DIMENSIONS.flangeOuterR,
+        blindFlangeThick,
+        DIMENSIONS.flangeBoltCircleR,
+        DIMENSIONS.flangeBoltHoleR,
+        0
+      );
+
+      const raisedFaceZ = blindFlangeZ + blindFlangeThick + 0.0012;
+      const raisedFaceGeo = createRaisedFaceGeometry(DIMENSIONS.flangeRaisedFaceR, 0.0026);
+
+      const boltAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+      const studLength = 0.068;
+      const studCenterZ = (rearFlangeZ + blindFlangeZ + blindFlangeThick) / 2;
+      const studGeo = new THREE.CylinderGeometry(0.0065, 0.0065, studLength, 20);
+      studGeo.rotateX(Math.PI / 2);
+      const washerGeo = new THREE.CylinderGeometry(0.0122, 0.0122, 0.0022, 24);
+      washerGeo.rotateX(Math.PI / 2);
+      const hexNutGeo = new THREE.CylinderGeometry(0.0118, 0.0118, 0.010, 6);
+      hexNutGeo.rotateX(Math.PI / 2);
+
+      const frontWasherZ = blindFlangeZ + blindFlangeThick + 0.0025;
+      const frontNutZ = frontWasherZ + 0.0062;
+      const rearWasherZ = rearFlangeZ - 0.0025;
+      const rearNutZ = rearWasherZ - 0.0062;
+
+      for (const fx of DIMENSIONS.flangesX) {
+        const flangeAssembly = new THREE.Group();
+        flangeAssembly.position.x = fx;
+
+        const nozzle = new THREE.Mesh(nozzleGeo, matFlange);
+        nozzle.position.set(0, 0, 0.090);
+        flangeAssembly.add(registerMesh(nozzle, 'blindFlanges'));
+
+        const weld = new THREE.Mesh(nozzleWeldGeo, matFlange);
+        weld.position.set(0, 0, DIMENSIONS.tubeRadius - 0.003);
+        flangeAssembly.add(registerMesh(weld, 'blindFlanges'));
+
+        const rearFlange = new THREE.Mesh(rearFlangeGeo, matFlange);
+        rearFlange.position.set(0, 0, rearFlangeZ);
+        flangeAssembly.add(registerMesh(rearFlange, 'blindFlanges'));
+
+        const gasket = new THREE.Mesh(gasketGeo, matGasket);
+        gasket.position.set(0, 0, gasketZ);
+        flangeAssembly.add(registerMesh(gasket, 'blindFlanges'));
+
+        const blindFlange = new THREE.Mesh(blindFlangeGeo, matFlange);
+        blindFlange.position.set(0, 0, blindFlangeZ);
+        flangeAssembly.add(registerMesh(blindFlange, 'blindFlanges'));
+
+        const raisedFace = new THREE.Mesh(raisedFaceGeo, matFlangeFace);
+        raisedFace.position.set(0, 0, raisedFaceZ);
+        flangeAssembly.add(registerMesh(raisedFace, 'blindFlanges'));
+
+        for (const ang of boltAngles) {
+          const bx = Math.cos(ang) * DIMENSIONS.flangeBoltCircleR;
+          const by = Math.sin(ang) * DIMENSIONS.flangeBoltCircleR;
+
+          const stud = new THREE.Mesh(studGeo, matBolt);
+          stud.position.set(bx, by, studCenterZ);
+          flangeAssembly.add(registerMesh(stud, 'blindFlanges'));
+
+          const fWasher = new THREE.Mesh(washerGeo, matBolt);
+          fWasher.position.set(bx, by, frontWasherZ);
+          flangeAssembly.add(registerMesh(fWasher, 'blindFlanges'));
+
+          const fNut = new THREE.Mesh(hexNutGeo, matBolt);
+          fNut.position.set(bx, by, frontNutZ);
+          fNut.rotation.z = ang;
+          flangeAssembly.add(registerMesh(fNut, 'blindFlanges'));
+
+          const rWasher = new THREE.Mesh(washerGeo, matBolt);
+          rWasher.position.set(bx, by, rearWasherZ);
+          flangeAssembly.add(registerMesh(rWasher, 'blindFlanges'));
+
+          const rNut = new THREE.Mesh(hexNutGeo, matBolt);
+          rNut.position.set(bx, by, rearNutZ);
+          rNut.rotation.z = ang + Math.PI / 6;
+          flangeAssembly.add(registerMesh(rNut, 'blindFlanges'));
+        }
+
+        rootGroup.add(flangeAssembly);
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. MÉNSULAS DE SOPORTE PARA PARED (2 piezas atrás -Z: X = -0.22, +0.22)
+      // -----------------------------------------------------------------------
+      const matBrackets = createPartMaterial('wallBrackets', {
+        color: COLORS.steelBracket,
+        metalness: 0.84,
+        roughness: 0.30
+      });
+
+      const plateGeo = createWallBracketPlateGeometry();
+      const braceGeo = createDiagonalBraceGeometry();
+      const cradleGeo = new THREE.BoxGeometry(0.042, 0.056, 0.058);
+
+      for (const bx of DIMENSIONS.bracketsX) {
+        const singleBracket = new THREE.Group();
+        singleBracket.position.x = bx;
+
+        const plate = new THREE.Mesh(plateGeo, matBrackets);
+        singleBracket.add(registerMesh(plate, 'wallBrackets'));
+
+        const brace = new THREE.Mesh(braceGeo, matBrackets);
+        singleBracket.add(registerMesh(brace, 'wallBrackets'));
+
+        const cradle = new THREE.Mesh(cradleGeo, matBrackets);
+        cradle.position.set(0, 0, -0.100);
+        singleBracket.add(registerMesh(cradle, 'wallBrackets'));
+
+        rootGroup.add(singleBracket);
+      }
+    }
+
+    // =========================================================================
+    // 4. INICIALIZACIÓN DE ESCENA, CÁMARA, LUCES Y CONTROLES
+    // =========================================================================
+    function getResponsiveCameraDistance() {
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      if (aspect < 0.72) return 2.15; // Teléfonos verticales
+      if (aspect < 1.05) return 1.68; // Tablets / ventanas angostas
+      return 1.32;                    // Escritorio
+    }
+
+    function computeCameraPose(rear = false) {
+      const dist = getResponsiveCameraDistance();
+      if (rear) {
+        return new THREE.Vector3(-0.24, 0.24, -dist);
+      }
+      return new THREE.Vector3(0.20, 0.22, dist);
+    }
+
+    function initScene() {
+      scene = new THREE.Scene();
+
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      camera = new THREE.PerspectiveCamera(40, aspect, 0.02, 30);
+      const initialPos = computeCameraPose(false);
+      camera.position.copy(initialPos);
+      targetCamPos.copy(initialPos);
+
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      container.appendChild(renderer.domElement);
+
+      // Entorno de estudio para reflejos metálicos realistas
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+
+      // Iluminación de estudio estilo viewport CAD / Blender
+      scene.add(new THREE.AmbientLight(0xdbeafe, 0.30));
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
+      keyLight.position.set(2.0, 3.0, 2.6);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.95);
+      rimLight.position.set(-2.2, 1.2, -2.5);
+      scene.add(rimLight);
+
+      const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.65);
+      fillLight.position.set(0.0, -2.2, 1.6);
+      scene.add(fillLight);
+
+      // Cuadrícula de referencia debajo de las ménsulas
+      gridHelper = new THREE.GridHelper(3.4, 34, 0x3b4252, 0x252a34);
+      gridHelper.position.y = -0.35;
+      gridHelper.material.opacity = 0.55;
+      gridHelper.material.transparent = true;
+      scene.add(gridHelper);
+
+      // OrbitControls con damping suave
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.copy(defaultTarget);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.065;
+      controls.rotateSpeed = 0.85;
+      controls.zoomSpeed = 0.95;
+      controls.panSpeed = 0.75;
+      controls.minDistance = 0.34;
+      controls.maxDistance = 4.2;
+      controls.maxPolarAngle = Math.PI;
+      controls.update();
+
+      controls.addEventListener('start', () => {
+        isAnimatingCamera = false;
+      });
+
+      buildManifoldModel();
+    }
+
+    // =========================================================================
+    // 5. MODO RAYOS X (DIVISIÓN INTERNA), RAYCASTING Y EVENTOS
+    // =========================================================================
+    function setXrayMode(enabled) {
+      isXrayMode = enabled;
+      btnXray.setAttribute('aria-pressed', String(enabled));
+
+      if (enabled) {
+        btnXray.classList.add('border-cyan-400/50', 'text-cyan-300', 'bg-cyan-950/50');
+        btnXray.classList.remove('border-white/15', 'text-slate-200');
+      } else {
+        btnXray.classList.remove('border-cyan-400/50', 'text-cyan-300', 'bg-cyan-950/50');
+        btnXray.classList.add('border-white/15', 'text-slate-200');
+      }
+
+      // Hacer semitransparente el tubo principal para ver la pared interna
+      mainTubeMaterial.transparent = enabled;
+      mainTubeMaterial.opacity = enabled ? 0.24 : 1.0;
+      mainTubeMaterial.depthWrite = !enabled;
+      mainTubeMaterial.needsUpdate = true;
+
+      // Resaltar la pared divisoria interna y mostrar las cotas 60 cm / 30 cm
+      internalBaffleMaterial.color.setHex(enabled ? COLORS.steelBaffle : 0xcbd5e1);
+      internalBaffleMaterial.emissive.setHex(enabled ? 0x0284c7 : 0x000000);
+      internalBaffleMaterial.emissiveIntensity = enabled ? 0.55 : 0;
+      internalGuidesGroup.visible = enabled;
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let isPointerTracking = false;
+    const CLICK_DRAG_THRESHOLD_PX = 6;
+
+    function getIntersectedPartId(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hits = raycaster.intersectObjects(interactableMeshes, false);
+      return hits.length > 0 ? (hits[0].object.userData.partId || null) : null;
+    }
+
+    function updateMaterialsHighlight(elapsedTime = 0) {
+      const pulse = 0.42 + Math.sin(elapsedTime * 3.6) * 0.08;
+
+      for (const [partId, mats] of Object.entries(partMaterialsMap)) {
+        for (const mat of mats) {
+          if (partId === selectedPartId) {
+            mat.emissive.setHex(COLORS.selectEmissive);
+            mat.emissiveIntensity = pulse;
+          } else if (partId === hoveredPartId) {
+            mat.emissive.setHex(COLORS.hoverEmissive);
+            mat.emissiveIntensity = 0.16;
+          } else {
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          }
+        }
+      }
+    }
+
+    function selectPart(partId) {
+      selectedPartId = partId;
+      updateMaterialsHighlight(clock.getElapsedTime());
+
+      if (partId && PARTS_META[partId]) {
+        const meta = PARTS_META[partId];
+        labelTitle.textContent = meta.label;
+        labelDetails.textContent = meta.details;
+        labelCard.classList.add('visible');
+      } else {
+        labelCard.classList.remove('visible');
+      }
+    }
+
+    function setupInteractionEvents() {
+      const domEl = renderer.domElement;
+
+      domEl.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        pointerDownPos.x = e.clientX;
+        pointerDownPos.y = e.clientY;
+        isPointerTracking = true;
+      });
+
+      domEl.addEventListener('pointerup', (e) => {
+        if (!isPointerTracking) return;
+        isPointerTracking = false;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        const dist = Math.hypot(
+          e.clientX - pointerDownPos.x,
+          e.clientY - pointerDownPos.y
+        );
+
+        if (dist < CLICK_DRAG_THRESHOLD_PX) {
+          const hitPartId = getIntersectedPartId(e.clientX, e.clientY);
+          selectPart(hitPartId);
+        }
+      });
+
+      domEl.addEventListener('pointercancel', () => {
+        isPointerTracking = false;
+      });
+
+      domEl.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
+
+        if (e.buttons !== 0) {
+          if (hoveredPartId !== null) {
+            hoveredPartId = null;
+            container.classList.remove('pointer-hover');
+          }
+          return;
+        }
+
+        const hitPartId = getIntersectedPartId(e.clientX, e.clientY);
+        if (hitPartId !== hoveredPartId) {
+          hoveredPartId = hitPartId;
+          container.classList.toggle('pointer-hover', hitPartId !== null);
+        }
+      });
+
+      domEl.addEventListener('pointerleave', () => {
+        hoveredPartId = null;
+        container.classList.remove('pointer-hover');
+      });
+
+      // Botón: Ver división interna (Rayos X)
+      btnXray.addEventListener('click', () => {
+        setXrayMode(!isXrayMode);
+      });
+
+      // Botón: Alternar vista frontal / trasera
+      btnFlipView.addEventListener('click', () => {
+        isRearView = !isRearView;
+        flipViewLabel.textContent = isRearView ? 'Vista frontal' : 'Vista trasera';
+        targetCamPos.copy(computeCameraPose(isRearView));
+        targetLookAt.copy(defaultTarget);
+        isAnimatingCamera = true;
+      });
+
+      // Botón: Mostrar / Ocultar cuadrícula
+      btnToggleGrid.addEventListener('click', () => {
+        gridHelper.visible = !gridHelper.visible;
+        btnToggleGrid.setAttribute('aria-pressed', String(gridHelper.visible));
+
+        if (gridHelper.visible) {
+          btnToggleGrid.classList.add('border-cyan-400/35', 'text-cyan-300');
+          btnToggleGrid.classList.remove('border-white/15', 'text-slate-400');
+        } else {
+          btnToggleGrid.classList.remove('border-cyan-400/35', 'text-cyan-300');
+          btnToggleGrid.classList.add('border-white/15', 'text-slate-400');
+        }
+      });
+
+      // Botón: Restablecer vista
+      btnResetView.addEventListener('click', () => {
+        isRearView = false;
+        flipViewLabel.textContent = 'Vista trasera';
+        targetCamPos.copy(computeCameraPose(false));
+        targetLookAt.copy(defaultTarget);
+        isAnimatingCamera = true;
+      });
+
+      // Cerrar tarjeta de etiqueta
+      btnCloseLabel.addEventListener('click', () => selectPart(null));
+
+      // Tecla Escape para deseleccionar
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && selectedPartId !== null) {
+          selectPart(null);
+        }
+      });
+
+      // Redimensionamiento responsivo
+      window.addEventListener('resize', () => {
+        const width = window.innerWidth;
+        const height = Math.max(window.innerHeight, 1);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(width, height);
+      });
+    }
+
+    // =========================================================================
+    // 6. BUCLE PRINCIPAL DE RENDERIZADO
+    // =========================================================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const elapsed = clock.getElapsedTime();
+
+      if (isAnimatingCamera) {
+        camera.position.lerp(targetCamPos, 0.1);
+        controls.target.lerp(targetLookAt, 0.1);
+
+        if (
+          camera.position.distanceTo(targetCamPos) < 0.008 &&
+          controls.target.distanceTo(targetLookAt) < 0.008
+        ) {
+          camera.position.copy(targetCamPos);
+          controls.target.copy(targetLookAt);
+          isAnimatingCamera = false;
+        }
+      }
+
+      controls.update();
+      updateMaterialsHighlight(elapsed);
+      renderer.render(scene, camera);
+    }
+
+    // Arranque al cargar la ventana
+    window.addEventListener('load', () => {
+      try {
+        initScene();
+        setupInteractionEvents();
+        animate();
+
+        requestAnimationFrame(() => {
+          loader.style.opacity = '0';
+          setTimeout(() => {
+            loader.style.display = 'none';
+          }, 300);
+        });
+      } catch (err) {
+        console.error('Error al inicializar el visor 3D:', err);
+        loader.innerHTML =
+          '<p class="text-sm text-rose-400 px-6 text-center">No se pudo inicializar WebGL en este navegador.</p>';
+      }
+    });
+  </script>
+</body>
+</html>
