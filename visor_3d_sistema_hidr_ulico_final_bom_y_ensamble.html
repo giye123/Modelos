@@ -1,0 +1,3337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Visor 3D — Sistema Hidráulico Final (BOM y Ensamble)</title>
+
+  <!-- Fuente Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Import Map para Three.js v0.160.0 vía jsdelivr -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 42%, #1e222d 0%, #12151c 100%);
+      color: #f1f5f9;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    #canvas-container.pointer-hover {
+      cursor: pointer;
+    }
+
+    /* Panel translúcido estilo Blender oscuro */
+    .glass-panel {
+      background: rgba(19, 23, 32, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Tarjeta flotante de pieza seleccionada */
+    .label-card {
+      transform: translate(-50%, 24px) scale(0.96);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease;
+    }
+
+    .label-card.visible {
+      transform: translate(-50%, 0) scale(1);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Capa de etiqueta flotante para corte seleccionado */
+    #annotations-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      overflow: hidden;
+    }
+
+    #active-cut-callout {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      margin-top: -16px;
+      pointer-events: none;
+      z-index: 25;
+      transition: opacity 0.16s ease;
+    }
+
+    .active-cut-card {
+      background: rgba(15, 20, 30, 0.94);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1.5px solid #38bdf8;
+      border-radius: 12px;
+      padding: 8px 12px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75), 0 0 18px rgba(56, 189, 248, 0.35);
+      white-space: nowrap;
+      text-align: center;
+    }
+
+    .active-cut-stem {
+      width: 2px;
+      height: 12px;
+      background: linear-gradient(to bottom, #38bdf8, rgba(56, 189, 248, 0.25));
+      margin: 0 auto;
+    }
+
+    .active-cut-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 12px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.9);
+      margin: 0 auto;
+    }
+
+    /* Drawers laterales (PC) / inferiores (móvil) */
+    .side-drawer {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+
+    .side-drawer.drawer-closed {
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(100%);
+    }
+
+    @media (min-width: 1024px) {
+      .side-drawer.drawer-closed {
+        transform: translateX(106%);
+      }
+    }
+
+    /* Scrollbar sutil */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.25);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% {
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.8), 0 0 18px rgba(56, 189, 248, 0.35);
+      }
+      50% {
+        box-shadow: 0 0 14px rgba(56, 189, 248, 1), 0 0 28px rgba(56, 189, 248, 0.6);
+      }
+    }
+
+    .glow-dot {
+      animation: pulse-glow 2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <!-- Lienzo 3D -->
+  <div id="canvas-container" aria-label="Visor interactivo 3D de Sistema Hidráulico con Manifold Tuboplus"></div>
+
+  <!-- Capa de etiqueta flotante única para el corte seleccionado -->
+  <div id="annotations-layer" class="hidden">
+    <div id="active-cut-callout" class="hidden">
+      <div class="active-cut-card">
+        <div class="flex items-center justify-center gap-2">
+          <span id="callout-code" class="px-1.5 py-0.5 rounded-md bg-sky-500/25 text-sky-300 text-[11px] font-bold"></span>
+          <span id="callout-length" class="text-base font-extrabold text-white tracking-tight"></span>
+        </div>
+        <div id="callout-name" class="text-[11px] font-medium text-slate-200 mt-0.5"></div>
+        <div id="callout-diam" class="text-[10px] font-semibold text-sky-400 mt-0.5"></div>
+      </div>
+      <div class="active-cut-stem"></div>
+      <div class="active-cut-dot"></div>
+    </div>
+  </div>
+
+  <!-- Encabezado compacto superior izquierdo -->
+  <header class="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none max-w-[46vw] sm:max-w-sm">
+    <div class="glass-panel inline-flex flex-col gap-0.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl shadow-lg">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+        <h1 class="text-xs sm:text-sm font-semibold tracking-tight text-slate-100 leading-tight">
+          Manifold 90 cm — Tuboplus
+        </h1>
+      </div>
+      <p class="text-[10px] sm:text-[11px] text-slate-400 leading-snug">
+        Toca una pieza para ver su nombre &bull; Arrastra para rotar
+      </p>
+    </div>
+  </header>
+
+  <!-- Barra de controles superior derecha -->
+  <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 flex flex-wrap justify-end items-center gap-1.5 sm:gap-2 max-w-[52vw] sm:max-w-none">
+    <!-- Lista de Materiales -->
+    <button
+      id="btn-bom"
+      type="button"
+      title="Lista de Materiales"
+      aria-label="Lista de Materiales"
+      aria-pressed="false"
+      class="glass-panel flex items-center gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-slate-100 text-xs font-semibold shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="m9 14 2 2 4-4" />
+      </svg>
+      <span class="hidden sm:inline">Lista de Materiales</span>
+      <span class="sm:hidden">Materiales</span>
+    </button>
+
+    <!-- Guía de Instalación -->
+    <button
+      id="btn-assembly-guide"
+      type="button"
+      title="Guía de Instalación"
+      aria-label="Guía de Instalación"
+      aria-pressed="false"
+      class="glass-panel flex items-center gap-1.5 px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-slate-100 text-xs font-semibold shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+      </svg>
+      <span class="hidden sm:inline">Guía de Instalación</span>
+      <span class="sm:hidden">Guía</span>
+    </button>
+
+    <!-- División interna (Rayos X) -->
+    <button
+      id="btn-xray"
+      type="button"
+      title="Ver división interna (60 cm / 30 cm)"
+      aria-label="Ver división interna"
+      aria-pressed="false"
+      class="glass-panel flex items-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-slate-200 text-xs font-medium shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      <span class="hidden xl:inline">División interna</span>
+    </button>
+
+    <!-- Voltear vista (frente/atrás) -->
+    <button
+      id="btn-flip-view"
+      type="button"
+      title="Alternar vista frontal y trasera"
+      aria-label="Alternar vista frontal y trasera"
+      class="glass-panel flex items-center justify-center p-2 sm:p-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-slate-200 shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 2.1l4 4-4 4" />
+        <path d="M3 12.2v-2a4 4 0 0 1 4-4h12.8M7 21.9l-4-4 4-4" />
+        <path d="M21 11.8v2a4 4 0 0 1-4 4H4.2" />
+      </svg>
+    </button>
+
+    <!-- Mostrar/ocultar cuadrícula -->
+    <button
+      id="btn-toggle-grid"
+      type="button"
+      title="Mostrar u ocultar cuadrícula"
+      aria-label="Mostrar u ocultar cuadrícula"
+      aria-pressed="true"
+      class="glass-panel flex items-center justify-center p-2 sm:p-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-sky-400 border-sky-400/40 shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+      </svg>
+    </button>
+
+    <!-- Restablecer vista -->
+    <button
+      id="btn-reset-view"
+      type="button"
+      title="Restablecer vista"
+      aria-label="Restablecer vista"
+      class="glass-panel flex items-center justify-center p-2 sm:p-2.5 rounded-xl hover:bg-slate-800/90 active:scale-95 text-slate-200 shadow-lg transition-all duration-150"
+    >
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- Tarjeta flotante de Pieza seleccionada -->
+  <aside
+    id="label-card"
+    role="status"
+    aria-live="polite"
+    class="label-card fixed bottom-4 sm:bottom-6 left-1/2 z-20 w-[calc(100vw-1.5rem)] max-w-xl"
+  >
+    <div class="glass-panel relative flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl border-sky-400/50 shadow-[0_14px_42px_rgba(0,0,0,0.75),0_0_24px_rgba(56,189,248,0.18)]">
+      <div class="flex items-start gap-3 min-w-0">
+        <span class="glow-dot w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0 mt-1.5"></span>
+
+        <div class="min-w-0">
+          <div class="text-[10px] sm:text-[11px] uppercase tracking-wider font-semibold text-sky-400 mb-0.5">
+            Pieza seleccionada
+          </div>
+          <h2 id="label-title" class="text-sm sm:text-base font-semibold text-white leading-snug break-words"></h2>
+          <div id="label-badges" class="flex flex-wrap items-center gap-1.5 mt-1.5"></div>
+          <p id="label-desc" class="text-xs sm:text-[13px] text-slate-300 leading-relaxed mt-1.5"></p>
+        </div>
+      </div>
+
+      <button
+        id="btn-close-label"
+        type="button"
+        title="Deseleccionar pieza"
+        aria-label="Deseleccionar pieza"
+        class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-colors shrink-0"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- PANEL 1: LISTA DE MATERIALES (BOM) -->
+  <section
+    id="bom-drawer"
+    aria-label="Lista de Materiales"
+    class="side-drawer drawer-closed glass-panel fixed z-30 bottom-0 left-0 right-0 h-[62vh] lg:top-16 lg:bottom-4 lg:left-auto lg:right-4 lg:h-auto lg:w-[430px] flex flex-col rounded-t-3xl lg:rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden"
+  >
+    <div class="px-4 py-3 border-b border-white/10 bg-slate-900/60 shrink-0 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0"></span>
+          <h2 class="text-sm font-bold text-white truncate">Lista de Materiales</h2>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            id="btn-copy-bom"
+            type="button"
+            class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 text-[11px] font-semibold transition-colors"
+          >
+            Copiar para WhatsApp
+          </button>
+          <button
+            id="btn-close-bom"
+            type="button"
+            title="Cerrar Lista de Materiales"
+            aria-label="Cerrar Lista de Materiales"
+            class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de progreso del checklist -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[11px] text-slate-300">
+          <span id="bom-progress-text">0 / 0 marcados</span>
+          <span id="bom-progress-pct" class="font-semibold text-sky-400">0%</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+          <div id="bom-progress-bar" class="h-full bg-sky-400 rounded-full transition-all duration-300" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="bom-list-container" class="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3 text-xs">
+      <!-- Inyectado dinámicamente -->
+    </div>
+  </section>
+
+  <!-- PANEL 2: GUÍA DE INSTALACIÓN SIMPLIFICADA -->
+  <section
+    id="assembly-drawer"
+    aria-label="Guía de Instalación"
+    class="side-drawer drawer-closed glass-panel fixed z-30 bottom-0 left-0 right-0 h-[62vh] lg:top-16 lg:bottom-4 lg:left-auto lg:right-4 lg:h-auto lg:w-[430px] flex flex-col rounded-t-3xl lg:rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden"
+  >
+    <!-- Encabezado -->
+    <div class="px-4 py-3 border-b border-white/10 bg-slate-900/60 shrink-0 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0"></span>
+          <h2 class="text-sm font-bold text-white truncate">Guía de Instalación</h2>
+        </div>
+
+        <button
+          id="btn-close-drawer"
+          type="button"
+          title="Cerrar Guía de Instalación"
+          aria-label="Cerrar Guía de Instalación"
+          class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors"
+        >
+          Cerrar &times;
+        </button>
+      </div>
+
+      <!-- Aviso destacado -->
+      <div class="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-400/30 text-[12px] text-sky-100 leading-snug">
+        El manifold de acero inoxidable ya viene armado de taller; aquí solo se explica cómo montarlo y conectar las tuberías.
+      </div>
+
+      <!-- 3 Pestañas grandes -->
+      <nav class="grid grid-cols-3 gap-1.5 text-xs font-semibold">
+        <button type="button" data-tab="pasos" class="tab-btn px-2 py-2 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-400/50 transition-colors">
+          1. Pasos
+        </button>
+        <button type="button" data-tab="cortes" class="tab-btn px-2 py-2 rounded-xl text-slate-300 hover:bg-white/5 border border-white/10 transition-colors">
+          2. Cortes
+        </button>
+        <button type="button" data-tab="espacio" class="tab-btn px-2 py-2 rounded-xl text-slate-300 hover:bg-white/5 border border-white/10 transition-colors">
+          3. Espacio y Calor
+        </button>
+      </nav>
+    </div>
+
+    <!-- Contenido desplazable -->
+    <div class="flex-1 overflow-y-auto custom-scroll p-4 text-[13px] text-slate-200 space-y-4">
+
+      <!-- PESTAÑA 1: PASOS -->
+      <div id="tab-pasos" class="tab-panel space-y-3">
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 1 — Fijar el manifold en la pared</div>
+          <p class="text-slate-300 leading-relaxed">
+            Presenta el manifold ya armado a una altura cómoda (aprox. <strong class="text-white">1.35 m del piso al centro</strong>). Usa un nivel de burbuja para que quede derecho, marca los 4 barrenos de las ménsulas y atornilla con taquetes expansivos.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 2 — Poner teflón y roscar conectores</div>
+          <p class="text-slate-300 leading-relaxed">
+            Aplica <strong class="text-white">8 a 10 vueltas de cinta teflón</strong> en todas las roscas (niples del manifold, medidores, presurizador, vaso de expansión y manómetro). Enrosca todos los conectores verdes de transición <strong class="text-white">antes</strong> de empezar a fundir tubos.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 3 — Conectar las 4 salidas de abajo</div>
+          <p class="text-slate-300 leading-relaxed">
+            Instala las <strong class="text-white">3 llaves desmontables de 1 1/2"</strong> con sus medidores de agua y la <strong class="text-white">llave de 1/2"</strong> con su medidor al extremo izquierdo. Deja las carátulas mirando hacia el frente.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 4 — Lado izquierdo (Vaso 4 L y Manómetro)</div>
+          <p class="text-slate-300 leading-relaxed">
+            Conecta la <strong class="text-white">T de 1"</strong> en el niple lateral izquierdo. Hacia arriba coloca la llave desmontable de 1", la reducción bushing y el manómetro. Hacia la izquierda pon el tramo recto, el <strong class="text-white">codo de 90° hacia adelante</strong> (al mismo nivel del manifold), la llave desmontable de 1" y el vaso de expansión de 4 litros.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 5 — Armar Presurizador y Bypass de emergencia</div>
+          <p class="text-slate-300 leading-relaxed">
+            Coloca las <strong class="text-white">2 llaves desmontables de 1 1/2"</strong> justo arriba/al lado del presurizador, y encima de ellas arma las <strong class="text-white">2 T's con la llave de Bypass en medio</strong>. En uso normal la llave de Bypass va <strong class="text-white">CERRADA</strong>; si se va la luz, cierras las 2 del presurizador y abres el Bypass.
+          </p>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1">
+          <div class="text-sky-300 font-bold text-sm">Paso 6 — Conectar bajada del tinaco y probar</div>
+          <p class="text-slate-300 leading-relaxed">
+            Arma el puente rígido de <strong class="text-white">4 codos de 45°</strong> para rodear por detrás el tubo de la cámara de 30 cm, conecta la bajada del tinaco arriba a la izquierda y deja enfriar todas las termofusiones antes de abrir el agua y revisar que no haya fugas.
+          </p>
+        </div>
+      </div>
+
+      <!-- PESTAÑA 2: CORTES (SIN BOTÓN DE MOSTRAR TODAS LAS MEDIDAS) -->
+      <div id="tab-cortes" class="tab-panel hidden space-y-4">
+        <div class="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-400/30 space-y-1.5">
+          <p class="text-[13px] font-medium text-sky-100 leading-relaxed">
+            Toca cualquier corte de la lista para resaltarlo y ver su longitud exacta en el dibujo 3D.
+          </p>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            La medida incluye los centímetros extra que entran al termofusionar (+4.7 cm en 1 1/2", +3.6 cm en 1", +2.8 cm en 1/2").
+          </p>
+        </div>
+
+        <div id="cuts-grouped-list" class="space-y-4">
+          <!-- Inyectado dinámicamente -->
+        </div>
+
+        <div id="cuts-summary-cards" class="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/40 space-y-2.5">
+          <!-- Inyectado dinámicamente -->
+        </div>
+      </div>
+
+      <!-- PESTAÑA 3: ESPACIO Y CALOR -->
+      <div id="tab-espacio" class="tab-panel hidden space-y-4">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-white/10 space-y-1">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Equipo Armado</div>
+            <div class="text-xs space-y-1 pt-1">
+              <div>Ancho: <strong class="text-white">1.78 m</strong></div>
+              <div>Alto: <strong class="text-white">1.35 m</strong></div>
+              <div>Fondo: <strong class="text-white">0.68 m</strong></div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-400/35 space-y-1">
+            <div class="text-[11px] uppercase tracking-wider text-sky-300 font-bold">Espacio en Pared</div>
+            <div class="text-xs space-y-1 pt-1">
+              <div>Ancho: <strong class="text-sky-200">2.15 m</strong></div>
+              <div>Alto: <strong class="text-sky-200">1.70 m</strong></div>
+              <div>Frente libre: <strong class="text-sky-200">0.90 m</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1.5">
+          <div class="font-bold text-white text-sm">Consejos rápidos de espacio</div>
+          <ul class="text-xs text-slate-300 space-y-1.5 leading-relaxed">
+            <li>&bull; Coloca el centro del manifold a <strong class="text-white">1.35 m del piso</strong> para leer bien el manómetro y los medidores.</li>
+            <li>&bull; Pon el presurizador sobre una base firme con <strong class="text-white">gomas antivibratorias</strong>.</li>
+            <li>&bull; Deja el frente despejado para poder quitar las <strong class="text-white">bridas ciegas de 2"</strong> cuando toque limpieza.</li>
+          </ul>
+        </div>
+
+        <!-- Tabla simple de termofusión Tuboplus 260°C -->
+        <div class="rounded-2xl border border-sky-400/35 overflow-hidden">
+          <div class="px-3.5 py-2.5 bg-sky-500/15 text-sky-200 font-bold text-xs">
+            Tiempos de Termofusión Tuboplus (260 °C)
+          </div>
+          <table class="w-full text-center border-collapse text-xs">
+            <thead class="bg-slate-900/90 text-slate-400 text-[11px]">
+              <tr>
+                <th class="py-2 px-1">Tubo</th>
+                <th class="py-2 px-1">Entra</th>
+                <th class="py-2 px-1">Calentar</th>
+                <th class="py-2 px-1">Unir</th>
+                <th class="py-2 px-1">Enfriar</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-white/5 bg-slate-950/50 text-slate-200">
+              <tr>
+                <td class="py-2 font-bold text-slate-200">1/2"</td>
+                <td>1.4 cm</td>
+                <td>5 seg</td>
+                <td>4 seg</td>
+                <td>2 min</td>
+              </tr>
+              <tr>
+                <td class="py-2 font-bold text-amber-300">1"</td>
+                <td>1.8 cm</td>
+                <td>8 seg</td>
+                <td>6 seg</td>
+                <td>4 min</td>
+              </tr>
+              <tr>
+                <td class="py-2 font-bold text-sky-300">1 1/2"</td>
+                <td>2.35 cm</td>
+                <td>18 seg</td>
+                <td>8 seg</td>
+                <td>6 min</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Toast de notificación (sin alert) -->
+  <div
+    id="toast"
+    role="status"
+    aria-live="polite"
+    class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold shadow-xl opacity-0 pointer-events-none transition-opacity duration-200"
+  >
+    Lista copiada para WhatsApp
+  </div>
+
+  <!-- Indicador de carga inicial -->
+  <div id="loader" class="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#12151c] transition-opacity duration-300">
+    <div class="w-9 h-9 rounded-full border-2 border-sky-400/25 border-t-sky-400 animate-spin mb-3"></div>
+    <p class="text-xs text-slate-400 tracking-wide">Cargando visor 3D del sistema hidráulico...</p>
+  </div>
+
+  <!-- Aplicación 3D con Three.js -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =========================================================================
+    // 1. CONSTANTES DE DISEÑO, COLORES Y METADATOS DE PIEZAS
+    // =========================================================================
+    const COLORS = {
+      steelMain: 0xcfd6de,
+      flangeGray: 0x8d97a5,
+      bracketGray: 0xb6c0cb,
+      tuboplus: 0x1b944f,
+      tuboplusDark: 0x157d42,
+      valveNickel: 0xcbc6ba,
+      valveNickelLight: 0xd6d1c5,
+      goldBrass: 0xd4af37,
+      connectorBrass: 0xc59b43,
+      tankRed: 0xc92424,
+      pumpNavy: 0x1e3a7a,
+      pumpDark: 0x16223b,
+      meterBlue: 0x1d4ed8,
+      gasketDark: 0x22262e,
+      selectEmissive: 0x38bdf8,
+      hoverEmissive: 0x38bdf8
+    };
+
+    // Inserción total sumada por ambos extremos en termofusión Tuboplus
+    const FUSION_ADD_CM = {
+      '1 1/2"': 4.7,
+      '1"': 3.6,
+      '1/2"': 2.8
+    };
+
+    const PARTS_META = {
+      tubo_principal: {
+        title: 'Tubo acero inoxidable 6"',
+        badges: ['90 cm totales', 'Dividido en 60 cm y 30 cm'],
+        desc: 'Tubo principal de 6" con pared interna sólida de acero inoxidable que separa la cámara de 60 cm (presurizada) de la cámara de 30 cm (gravedad).'
+      },
+      niples_sup: {
+        title: 'Niples Roscados acero inoxidable 1 1/2"',
+        badges: ['Total: 2', 'Entradas superiores'],
+        desc: 'Ubicados en los extremos superiores de cada cámara del manifold (cámara de 60 cm y cámara de 30 cm).'
+      },
+      niples_inf_1_5: {
+        title: 'Niples Roscados acero inoxidable 1 1/2"',
+        badges: ['Total: 3', 'Separación: 20 cm'],
+        desc: 'Salidas inferiores principales del manifold con separación de 20 cm entre cada uno.'
+      },
+      niple_inf_0_5: {
+        title: 'Niple Roscado acero inoxidable 1/2"',
+        badges: ['Total: 1', 'Extremo izquierdo'],
+        desc: 'Salida inferior de 1/2" ubicada al extremo izquierdo de la cámara de 60 cm.'
+      },
+      niple_lat_1: {
+        title: 'Niple Roscado acero inoxidable 1"',
+        badges: ['Total: 1', 'Conexión: Vaso de expansión'],
+        desc: 'Niple lateral horizontal de 1" en el extremo izquierdo del manifold para conectar el ramal de manómetro y vaso de expansión.'
+      },
+      bridas: {
+        title: 'Bridas ciegas de acero inoxidable 2"',
+        badges: ['Total: 2', '4 tornillos y tuercas c/u'],
+        desc: 'Bridas de limpieza al frente de cada cámara (60 cm y 30 cm), cada una asegurada con 4 tornillos y tuercas hexagonales.'
+      },
+      mensulas: {
+        title: 'Ménsulas de soporte acero inoxidable',
+        badges: ['Total: 2', '2 barrenos pasantes c/u'],
+        desc: 'Soportes traseros con tirante diagonal y 2 barrenos pasantes cada uno para fijar el manifold a la pared.'
+      },
+      valvulas_1_5: {
+        title: 'Válvulas de esfera desmontables Tuboplus 1 1/2"',
+        badges: ['Total: 7 principales', 'Doble tuerca unión integrada'],
+        desc: 'Válvulas desmontables para termofusión (2 entradas del manifold, 3 salidas a medidores y 2 en succión/descarga del presurizador). No requieren tuercas unión externas.'
+      },
+      valvula_bypass: {
+        title: 'Válvula desmontable Tuboplus 1 1/2" (Bypass)',
+        badges: ['Total: 1', 'Cerrada en uso normal', 'Emergencia sin luz'],
+        desc: 'Válvula desmontable conectada entre las 2 T\'s del presurizador. Se abre únicamente si se va la luz para dar paso directo por gravedad.'
+      },
+      valvulas_1: {
+        title: 'Válvulas de esfera desmontables Tuboplus 1"',
+        badges: ['Total: 2', 'Doble tuerca unión integrada'],
+        desc: 'Válvulas desmontables de 1" para aislar y desmontar el manómetro y el vaso de expansión de 4 litros.'
+      },
+      valvula_0_5: {
+        title: 'Válvula de esfera desmontable Tuboplus 1/2"',
+        badges: ['Total: 1', 'Doble tuerca unión integrada'],
+        desc: 'Válvula desmontable de 1/2" instalada en la salida izquierda hacia el medidor de 1/2".'
+      },
+      conectores_1_5: {
+        title: 'Conectores Roscados de Transición Tuboplus 1 1/2"',
+        badges: ['Total: 10 piezas', 'Termofusión a rosca'],
+        desc: 'Ubicación: 2 en entradas superiores del manifold, 3 en salidas inferiores de 1 1/2", 3 en entrada de medidores 1 1/2" y 2 en succión/descarga del presurizador.'
+      },
+      conectores_1: {
+        title: 'Conectores Roscados de Transición Tuboplus 1"',
+        badges: ['Total: 3 piezas', 'Termofusión a rosca'],
+        desc: 'Ubicación: 1 en niple lateral izquierdo del manifold, 1 en base del manómetro (con bushing) y 1 en entrada del vaso de expansión de 4 litros.'
+      },
+      conectores_0_5: {
+        title: 'Conectores Roscados de Transición Tuboplus 1/2"',
+        badges: ['Total: 2 piezas', 'Termofusión a rosca'],
+        desc: 'Ubicación: 1 en salida inferior izquierda del manifold y 1 en entrada del medidor de 1/2".'
+      },
+      bushing: {
+        title: 'Reducción Bushing de latón 1" × 1/4" NPT',
+        badges: ['Total: 1', 'Adaptador de manómetro'],
+        desc: 'Reducción hexagonal de latón que adapta el conector hembra de 1" a la rosca de 1/4" NPT del manómetro.'
+      },
+      codos_1_5: {
+        title: 'Codos Tuboplus 1 1/2"',
+        badges: ['Total: 9 piezas', '5 de 90° · 4 de 45°'],
+        desc: 'Incluye los 5 codos de 90° del circuito principal y los 4 codos rígidos de 45° del puente superior trasero.'
+      },
+      tes_1_5: {
+        title: 'T\'s Tuboplus 1 1/2"',
+        badges: ['Total: 3 piezas', 'Derivación y Bypass'],
+        desc: '1 T en el cabezal superior hacia la cámara de 30 cm y 2 T\'s enfrentadas en el puente de Bypass del presurizador.'
+      },
+      tuberia_1_5: {
+        title: 'Tubería Tuboplus PPR 1 1/2"',
+        badges: ['Red principal', 'Termofusión'],
+        desc: 'Tramos rectos de 1 1/2" para alimentación desde tinaco, circuito del presurizador, bypass y retorno a cámara de 60 cm.'
+      },
+      te_1: {
+        title: 'T Tuboplus 1"',
+        badges: ['Total: 1', 'Ramal izquierdo'],
+        desc: 'Derivación de 1" hacia el manómetro superior y el ramal horizontal del vaso de expansión.'
+      },
+      codo_1: {
+        title: 'Codo 90° Tuboplus 1"',
+        badges: ['Total: 1', 'Nivel horizontal Y = 0'],
+        desc: 'Codo de 90° al mismo nivel horizontal del manifold girando hacia el frente para conectar al vaso de expansión.'
+      },
+      tuberia_1: {
+        title: 'Tubería Tuboplus PPR 1"',
+        badges: ['Ramal izquierdo', 'Termofusión'],
+        desc: 'Tramos rectos de 1" conectando la T, el codo de 90°, las válvulas desmontables y el vaso de expansión.'
+      },
+      tuberia_0_5: {
+        title: 'Tubería Tuboplus PPR 1/2"',
+        badges: ['Salida auxiliar', 'Termofusión'],
+        desc: 'Tramos cortos de acople de 1/2" entre conectores roscados y la válvula desmontable de 1/2".'
+      },
+      manometro: {
+        title: 'Manómetro de presión',
+        badges: ['Rosca 1/4" NPT', 'Cámara 60 cm'],
+        desc: 'Indicador de presión instalado sobre válvula desmontable de 1" y reducción bushing de latón.'
+      },
+      vaso_expansion: {
+        title: 'Vaso de expansión de 4 litros',
+        badges: ['Capacidad: 4 litros', 'Conexión horizontal 1"'],
+        desc: 'Vaso de expansión de 4 litros conectado horizontalmente a nivel del manifold mediante válvula desmontable Tuboplus.'
+      },
+      presurizador: {
+        title: 'Presurizador',
+        badges: ['Succión y descarga 1 1/2"', 'Aislable con Bypass'],
+        desc: 'Bomba presurizadora con válvulas desmontables debajo de las T\'s del bypass para permitir mantenimiento o paso por gravedad sin luz.'
+      },
+      medidores_1_5: {
+        title: 'Medidores de agua 1 1/2"',
+        badges: ['Total: 3', 'Salidas principales'],
+        desc: 'Medidores de flujo instalados debajo de las 3 válvulas desmontables de 1 1/2".'
+      },
+      medidor_0_5: {
+        title: 'Medidor de agua 1/2"',
+        badges: ['Total: 1', 'Salida auxiliar'],
+        desc: 'Medidor de flujo instalado debajo de la válvula desmontable de 1/2" al extremo izquierdo.'
+      }
+    };
+
+    // Dimensiones en metros (1 unidad = 1 metro)
+    const DIM = {
+      tubeTotalLength: 0.90,
+      tubeRadius: 0.084,
+      dividerX: 0.15,
+
+      n15OuterR: 0.024,
+      n15InnerR: 0.0185,
+      topNipplesX: [-0.33, 0.30],
+      bottomNipplesLargeX: [-0.15, 0.05, 0.25],
+
+      n05OuterR: 0.0106,
+      n05InnerR: 0.0072,
+      bottomNippleSmallX: -0.35,
+
+      n10OuterR: 0.0167,
+      n10InnerR: 0.0125,
+
+      p15R: 0.024,
+      p15CollarR: 0.0295,
+      p10R: 0.0167,
+      p10CollarR: 0.0212,
+      p05R: 0.0106,
+
+      flangesX: [-0.15, 0.30],
+      flangeNozzleOuterR: 0.030,
+      flangeNozzleInnerR: 0.024,
+      flangeOuterR: 0.068,
+      flangeBoltCircleR: 0.050,
+      flangeBoltHoleR: 0.0082,
+      flangeRaisedFaceR: 0.037,
+
+      // Ménsulas: pared en Z = -0.17 m, tope en Y = +0.28 m (cero colisiones)
+      bracketsX: [-0.22, 0.22],
+      bracketWidth: 0.052,
+      bracketThickness: 0.012,
+      bracketTopY: 0.28,
+      bracketBottomY: -0.28,
+      bracketFrontZ: -0.158,
+      bracketHoleRadius: 0.0082
+    };
+
+    // Referencias DOM
+    const container = document.getElementById('canvas-container');
+    const annotationsLayer = document.getElementById('annotations-layer');
+    const activeCutCallout = document.getElementById('active-cut-callout');
+    const calloutCode = document.getElementById('callout-code');
+    const calloutLength = document.getElementById('callout-length');
+    const calloutName = document.getElementById('callout-name');
+    const calloutDiam = document.getElementById('callout-diam');
+
+    const labelCard = document.getElementById('label-card');
+    const labelTitle = document.getElementById('label-title');
+    const labelBadges = document.getElementById('label-badges');
+    const labelDesc = document.getElementById('label-desc');
+    const btnCloseLabel = document.getElementById('btn-close-label');
+
+    const btnBom = document.getElementById('btn-bom');
+    const bomDrawer = document.getElementById('bom-drawer');
+    const btnCloseBom = document.getElementById('btn-close-bom');
+    const btnCopyBom = document.getElementById('btn-copy-bom');
+    const bomListContainer = document.getElementById('bom-list-container');
+    const bomProgressText = document.getElementById('bom-progress-text');
+    const bomProgressPct = document.getElementById('bom-progress-pct');
+    const bomProgressBar = document.getElementById('bom-progress-bar');
+
+    const btnAssemblyGuide = document.getElementById('btn-assembly-guide');
+    const assemblyDrawer = document.getElementById('assembly-drawer');
+    const btnCloseDrawer = document.getElementById('btn-close-drawer');
+    const cutsGroupedList = document.getElementById('cuts-grouped-list');
+    const cutsSummaryCards = document.getElementById('cuts-summary-cards');
+
+    const btnXray = document.getElementById('btn-xray');
+    const btnFlipView = document.getElementById('btn-flip-view');
+    const btnToggleGrid = document.getElementById('btn-toggle-grid');
+    const btnResetView = document.getElementById('btn-reset-view');
+    const toastEl = document.getElementById('toast');
+    const loader = document.getElementById('loader');
+
+    // Estado de la aplicación
+    let scene, camera, renderer, controls, gridHelper;
+    let mainTubeMaterial, internalBaffleMaterial, internalGuidesGroup, tinacoArrowGroup;
+    let cutMarkersGroup, cutRingStart, cutRingEnd;
+    let selectedPartId = null;
+    let selectedCutId = null;
+    let hoveredPartId = null;
+    let isAnimatingCamera = false;
+    let isRearView = false;
+    let isXrayMode = false;
+    let isAssemblyMode = false;
+    let isBomOpen = false;
+    const clock = new THREE.Clock();
+
+    const defaultTarget = new THREE.Vector3(0.06, 0.04, 0);
+    const targetCamPos = new THREE.Vector3();
+    const targetLookAt = new THREE.Vector3().copy(defaultTarget);
+
+    // Registro dinámico de cortes PPR y materiales por partId
+    const pipeCuts = [];
+    const tempProjVec = new THREE.Vector3();
+    const interactableMeshes = [];
+    const partMaterialsMap = {};
+    for (const key of Object.keys(PARTS_META)) {
+      partMaterialsMap[key] = [];
+    }
+
+    function createPartMaterial(partId, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: opts.color ?? COLORS.steelMain,
+        metalness: opts.metalness ?? 0.82,
+        roughness: opts.roughness ?? 0.26,
+        envMapIntensity: opts.envMapIntensity ?? 1.2,
+        map: opts.map ?? null,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0
+      });
+      if (partMaterialsMap[partId]) {
+        partMaterialsMap[partId].push(mat);
+      }
+      return mat;
+    }
+
+    function registerMesh(mesh, partId) {
+      mesh.userData.partId = partId;
+      interactableMeshes.push(mesh);
+      return mesh;
+    }
+
+    // =========================================================================
+    // 2. TEXTURAS PROCEDURALES (CARÁTULAS Y ETIQUETAS 3D)
+    // =========================================================================
+    function createDialTexture({ title = 'PSI', isMeter = false }) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      const cx = 128;
+      const cy = 128;
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const totalTicks = isMeter ? 20 : 25;
+      const startAng = Math.PI * 0.75;
+      const endAng = Math.PI * 2.25;
+      for (let i = 0; i <= totalTicks; i++) {
+        const t = i / totalTicks;
+        const ang = startAng + t * (endAng - startAng);
+        const isMajor = i % 5 === 0;
+        const rIn = isMajor ? 88 : 98;
+        const rOut = 110;
+        ctx.strokeStyle = !isMeter && t > 0.78 ? '#dc2626' : '#0f172a';
+        ctx.lineWidth = isMajor ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+        ctx.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+        ctx.stroke();
+      }
+
+      if (isMeter) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(68, 76, 120, 32);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '700 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('00142', 114, 92);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillText('8', 168, 92);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.font = '700 18px Inter, sans-serif';
+        ctx.fillText('m³', cx, 168);
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 24px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(title, cx, 174);
+      }
+
+      const needleAng = isMeter ? -Math.PI * 0.25 : Math.PI * 1.25;
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(needleAng) * 18, cy - Math.sin(needleAng) * 18);
+      ctx.lineTo(cx + Math.cos(needleAng) * 84, cy + Math.sin(needleAng) * 84);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createLabelSprite(text, bgColor = 'rgba(15, 23, 42, 0.90)', borderColor = '#38bdf8', widthScale = 0.16) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 84;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = bgColor;
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 28px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(widthScale, widthScale * (84 / 320), 1);
+      sprite.renderOrder = 10;
+      return sprite;
+    }
+
+    // =========================================================================
+    // 3. HELPERS DE GEOMETRÍA 3D Y REGISTRO DINÁMICO DE CORTES
+    // =========================================================================
+
+    /**
+     * Crea un tramo recto de tubería y, si incluye `cutInfo`, clona su material
+     * y lo registra en `pipeCuts` para resaltado individual y cálculo de compra.
+     */
+    function addStraightPipe(parent, pA, pB, radius, mat, partId, cutInfo = null) {
+      const dir = new THREE.Vector3().subVectors(pB, pA);
+      const len = dir.length();
+      if (len < 0.0001) return;
+
+      const pipeMat = cutInfo ? mat.clone() : mat;
+      if (cutInfo && partMaterialsMap[partId]) {
+        partMaterialsMap[partId].push(pipeMat);
+      }
+
+      const geo = new THREE.CylinderGeometry(radius, radius, len, 32);
+      const mesh = new THREE.Mesh(geo, pipeMat);
+      const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+      mesh.position.copy(mid);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      parent.add(registerMesh(mesh, partId));
+
+      if (cutInfo) {
+        const freeCm = Number((len * 100).toFixed(1));
+        const addCm = FUSION_ADD_CM[cutInfo.diam] ?? 4.7;
+        const cutCm = Number((freeCm + addCm).toFixed(1));
+        pipeCuts.push({
+          id: '',
+          name: cutInfo.name,
+          diam: cutInfo.diam,
+          freeCm,
+          cutCm,
+          radius,
+          start: pA.clone(),
+          end: pB.clone(),
+          midPoint: mid.clone(),
+          dir: dir.clone().normalize(),
+          mesh,
+          mat: pipeMat
+        });
+      }
+    }
+
+    function addCollar(parent, pos, axisVec, outerR, length, mat, partId) {
+      const geo = new THREE.CylinderGeometry(outerR, outerR, length, 32);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(pos);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axisVec.clone().normalize());
+      parent.add(registerMesh(mesh, partId));
+    }
+
+    function addTuboplusElbow(parent, corner, dirIn, dirOut, pipeR, collarR, mat, partId, bendRadius = 0.042) {
+      const d1 = dirIn.clone().normalize();
+      const d2 = dirOut.clone().normalize();
+      const p1 = corner.clone().addScaledVector(d1, bendRadius);
+      const p2 = corner.clone().addScaledVector(d2, bendRadius);
+
+      const curve = new THREE.QuadraticBezierCurve3(p1, corner.clone(), p2);
+      const tubeGeo = new THREE.TubeGeometry(curve, 20, pipeR * 1.12, 24, false);
+      parent.add(registerMesh(new THREE.Mesh(tubeGeo, mat), partId));
+
+      const collarLen = pipeR * 1.15;
+      addCollar(parent, p1, d1, collarR, collarLen, mat, partId);
+      addCollar(parent, p2, d2, collarR, collarLen, mat, partId);
+    }
+
+    function addThreadedConnector(parent, centerPos, axisToPPR, pipeR, totalLen, matPPR, matMetal, partId) {
+      const dir = axisToPPR.clone().normalize();
+      const g = new THREE.Group();
+      g.position.copy(centerPos);
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+      const metalH = totalLen * 0.46;
+      const hex = new THREE.Mesh(
+        new THREE.CylinderGeometry(pipeR * 1.38, pipeR * 1.38, metalH, 6),
+        matMetal
+      );
+      hex.position.y = -totalLen / 2 + metalH / 2;
+      g.add(registerMesh(hex, partId));
+
+      const pprH = totalLen * 0.56;
+      const ppr = new THREE.Mesh(
+        new THREE.CylinderGeometry(pipeR * 1.28, pipeR * 1.28, pprH, 32),
+        matPPR
+      );
+      ppr.position.y = totalLen / 2 - pprH / 2;
+      g.add(registerMesh(ppr, partId));
+
+      parent.add(g);
+    }
+
+    function createValveMaterials(partId) {
+      return {
+        nickel: createPartMaterial(partId, { color: COLORS.valveNickel, metalness: 0.82, roughness: 0.28 }),
+        nickelLight: createPartMaterial(partId, { color: COLORS.valveNickelLight, metalness: 0.85, roughness: 0.24 }),
+        ppr: createPartMaterial(partId, { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 }),
+        brass: createPartMaterial(partId, { color: COLORS.goldBrass, metalness: 0.86, roughness: 0.26 }),
+        grip: createPartMaterial(partId, { color: COLORS.tuboplus, metalness: 0.06, roughness: 0.45 })
+      };
+    }
+
+    /**
+     * Válvula de Esfera Desmontable Tuboplus (Rotoplas) con doble tuerca unión integrada.
+     */
+    function placeTuboplusValve(parent, centerPos, flowAxis, stemAxis, diameterMeters, isClosed, mats, partId) {
+      const r = diameterMeters / 2;
+      const totalLen = diameterMeters * 2.85;
+      const g = new THREE.Group();
+
+      // Cuerpo central en latón niquelado satinado
+      const bodyCyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 1.46, r * 1.46, totalLen * 0.34, 32),
+        mats.nickel
+      );
+      g.add(registerMesh(bodyCyl, partId));
+
+      // Doble tuerca unión hexagonal integrada + anillos biselados
+      const nutOffset = totalLen * 0.23;
+      const nutH = totalLen * 0.19;
+      const nutGeo = new THREE.CylinderGeometry(r * 1.85, r * 1.85, nutH, 6);
+      const bevelGeo = new THREE.CylinderGeometry(r * 1.60, r * 1.76, nutH * 0.24, 24);
+
+      for (const sign of [-1, 1]) {
+        const nut = new THREE.Mesh(nutGeo, mats.nickelLight);
+        nut.position.y = sign * nutOffset;
+        g.add(registerMesh(nut, partId));
+
+        const bevel = new THREE.Mesh(bevelGeo, mats.nickel);
+        bevel.position.y = sign * (nutOffset + nutH * 0.56);
+        if (sign < 0) bevel.rotation.x = Math.PI;
+        g.add(registerMesh(bevel, partId));
+      }
+
+      // Boquillas verdes PPR de termofusión
+      const socketLen = totalLen * 0.21;
+      const socketOffset = totalLen / 2 - socketLen / 2;
+      const socketGeo = new THREE.CylinderGeometry(r * 1.28, r * 1.28, socketLen, 32);
+      for (const sign of [-1, 1]) {
+        const socket = new THREE.Mesh(socketGeo, mats.ppr);
+        socket.position.y = sign * socketOffset;
+        g.add(registerMesh(socket, partId));
+      }
+
+      // Vástago + tuerca de latón dorado
+      const stemBaseZ = r * 1.42;
+      const stemH = r * 0.76;
+      const turret = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.55, r * 0.66, stemH, 20),
+        mats.nickelLight
+      );
+      turret.rotation.x = Math.PI / 2;
+      turret.position.z = stemBaseZ + stemH * 0.35;
+      g.add(registerMesh(turret, partId));
+
+      const brassNut = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.50, r * 0.50, r * 0.36, 6),
+        mats.brass
+      );
+      brassNut.rotation.x = Math.PI / 2;
+      brassNut.position.z = stemBaseZ + stemH * 0.90;
+      g.add(registerMesh(brassNut, partId));
+
+      // Palanca cromada con funda de goma verde
+      const leverGroup = new THREE.Group();
+      leverGroup.position.z = stemBaseZ + stemH * 0.72;
+      leverGroup.rotation.z = isClosed ? Math.PI / 2 : 0;
+
+      const leverLen = Math.max(0.080, totalLen * 0.94);
+      const leverW = r * 0.60;
+      const leverThick = r * 0.20;
+
+      const metalArm = new THREE.Mesh(
+        new THREE.BoxGeometry(leverW, leverLen * 0.32, leverThick),
+        mats.nickelLight
+      );
+      metalArm.position.set(0, leverLen * 0.14, 0);
+      leverGroup.add(registerMesh(metalArm, partId));
+
+      const bendStep = new THREE.Mesh(
+        new THREE.BoxGeometry(leverW, leverLen * 0.18, leverThick),
+        mats.nickelLight
+      );
+      bendStep.position.set(0, leverLen * 0.35, r * 0.22);
+      bendStep.rotation.x = -0.50;
+      leverGroup.add(registerMesh(bendStep, partId));
+
+      const gripLen = leverLen * 0.64;
+      const greenGrip = new THREE.Mesh(
+        new THREE.BoxGeometry(leverW * 1.28, gripLen, leverThick * 2.1),
+        mats.grip
+      );
+      greenGrip.position.set(0, leverLen * 0.41 + gripLen * 0.5, r * 0.42);
+      leverGroup.add(registerMesh(greenGrip, partId));
+
+      const gripCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(leverW * 0.64, leverW * 0.64, leverThick * 2.1, 16),
+        mats.grip
+      );
+      gripCap.rotation.x = Math.PI / 2;
+      gripCap.position.set(0, leverLen * 0.41 + gripLen, r * 0.42);
+      leverGroup.add(registerMesh(gripCap, partId));
+
+      g.add(leverGroup);
+
+      // Orientación en el espacio 3D
+      const yAxis = flowAxis.clone().normalize();
+      const zAxis = stemAxis.clone().normalize();
+      const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+      zAxis.crossVectors(xAxis, yAxis).normalize();
+
+      const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+      g.position.copy(centerPos);
+      g.quaternion.setFromRotationMatrix(basis);
+      parent.add(g);
+      return g;
+    }
+
+    function createMainTubeGeometry(radius, totalLength) {
+      const straightLength = totalLength - 2 * radius;
+      const halfStraight = straightLength / 2;
+      const capSegments = 28;
+      const points = [];
+
+      for (let i = 0; i <= capSegments; i++) {
+        const angle = -Math.PI / 2 + (i / capSegments) * (Math.PI / 2);
+        points.push(new THREE.Vector2(Math.max(0.0001, Math.cos(angle) * radius), -halfStraight + Math.sin(angle) * radius));
+      }
+      for (let i = 0; i <= capSegments; i++) {
+        const angle = (i / capSegments) * (Math.PI / 2);
+        points.push(new THREE.Vector2(Math.max(0.0001, Math.cos(angle) * radius), halfStraight + Math.sin(angle) * radius));
+      }
+
+      const geo = new THREE.LatheGeometry(points, 72);
+      geo.rotateZ(Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createThreadedNippleGeometry({
+      outerR, innerR, embedDepth, visibleHeight, threadCount, threadLength, threadDepth, weldRadius, radialSegments = 48
+    }) {
+      const pts = [];
+      const yBase = -embedDepth;
+      const yTop = visibleHeight;
+      const chamfer = (outerR - innerR) * 0.26;
+
+      pts.push(new THREE.Vector2(0.0002, yBase));
+      pts.push(new THREE.Vector2(outerR, yBase));
+      pts.push(new THREE.Vector2(outerR, -weldRadius * 0.6));
+
+      const weldSteps = 8;
+      for (let i = 0; i <= weldSteps; i++) {
+        const t = i / weldSteps;
+        const r = outerR + Math.sin(t * Math.PI) * weldRadius * 0.85;
+        const y = (-weldRadius * 0.5) + t * (weldRadius * 2.1);
+        pts.push(new THREE.Vector2(r, y));
+      }
+
+      const threadStart = yTop - threadLength;
+      pts.push(new THREE.Vector2(outerR, threadStart));
+
+      const pitch = (threadLength - chamfer) / threadCount;
+      for (let i = 0; i < threadCount; i++) {
+        const y0 = threadStart + i * pitch;
+        pts.push(new THREE.Vector2(outerR - threadDepth, y0 + pitch * 0.35));
+        pts.push(new THREE.Vector2(outerR - threadDepth, y0 + pitch * 0.50));
+        pts.push(new THREE.Vector2(outerR, y0 + pitch * 0.85));
+        pts.push(new THREE.Vector2(outerR, y0 + pitch));
+      }
+
+      pts.push(new THREE.Vector2(outerR - chamfer, yTop));
+      pts.push(new THREE.Vector2(innerR + chamfer * 0.45, yTop));
+      pts.push(new THREE.Vector2(innerR, yTop - chamfer * 0.6));
+      pts.push(new THREE.Vector2(innerR, -embedDepth * 0.35));
+      pts.push(new THREE.Vector2(0.0002, -embedDepth * 0.35));
+
+      const geo = new THREE.LatheGeometry(pts, radialSegments);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createWallBracketPlateGeometry() {
+      const halfW = DIM.bracketWidth / 2;
+      const topY = DIM.bracketTopY;
+      const botY = DIM.bracketBottomY;
+      const rCorner = 0.006;
+
+      const shape = new THREE.Shape();
+      shape.moveTo(-halfW + rCorner, botY);
+      shape.lineTo(halfW - rCorner, botY);
+      shape.quadraticCurveTo(halfW, botY, halfW, botY + rCorner);
+      shape.lineTo(halfW, topY - rCorner);
+      shape.quadraticCurveTo(halfW, topY, halfW - rCorner, topY);
+      shape.lineTo(-halfW + rCorner, topY);
+      shape.quadraticCurveTo(-halfW, topY, -halfW, topY - rCorner);
+      shape.lineTo(-halfW, botY + rCorner);
+      shape.quadraticCurveTo(-halfW, botY, -halfW + rCorner, botY);
+
+      const topHole = new THREE.Path();
+      topHole.absarc(0, topY - 0.040, DIM.bracketHoleRadius, 0, Math.PI * 2, true);
+      shape.holes.push(topHole);
+
+      const bottomHole = new THREE.Path();
+      bottomHole.absarc(0, botY + 0.040, DIM.bracketHoleRadius, 0, Math.PI * 2, true);
+      shape.holes.push(bottomHole);
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: DIM.bracketThickness,
+        bevelEnabled: true,
+        bevelThickness: 0.0012,
+        bevelSize: 0.0012,
+        bevelSegments: 2,
+        curveSegments: 32
+      });
+      geo.translate(0, 0, DIM.bracketFrontZ - DIM.bracketThickness);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createDiagonalBraceGeometry() {
+      const zPlate = DIM.bracketFrontZ;
+      const braceThicknessX = 0.020;
+
+      const shape = new THREE.Shape();
+      shape.moveTo(zPlate, 0.200);
+      shape.lineTo(-0.002, 0.088);
+      shape.lineTo(-0.014, 0.068);
+      shape.lineTo(-0.046, 0.072);
+      shape.lineTo(zPlate, 0.148);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: braceThicknessX,
+        bevelEnabled: true,
+        bevelThickness: 0.0012,
+        bevelSize: 0.0012,
+        bevelSegments: 2
+      });
+      geo.translate(0, 0, -braceThicknessX / 2);
+      geo.rotateY(-Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createFlangeDiscGeometry(outerR, thickness, boltCircleR, boltHoleR, boreRadius = 0) {
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+
+      if (boreRadius > 0) {
+        const centerHole = new THREE.Path();
+        centerHole.absarc(0, 0, boreRadius, 0, Math.PI * 2, true);
+        shape.holes.push(centerHole);
+      }
+
+      const boltAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+      for (const ang of boltAngles) {
+        const hole = new THREE.Path();
+        hole.absarc(Math.cos(ang) * boltCircleR, Math.sin(ang) * boltCircleR, boltHoleR, 0, Math.PI * 2, true);
+        shape.holes.push(hole);
+      }
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: true,
+        bevelThickness: 0.0013,
+        bevelSize: 0.0013,
+        bevelSegments: 2,
+        curveSegments: 48
+      });
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createRaisedFaceGeometry(radius, height) {
+      const pts = [];
+      const grooves = 12;
+      const grooveDepth = 0.0004;
+      const usableR = radius - 0.003;
+
+      pts.push(new THREE.Vector2(0.0001, height));
+      for (let i = 1; i <= grooves; i++) {
+        const rOuter = (i / grooves) * usableR;
+        const rMid = ((i - 0.5) / grooves) * usableR;
+        pts.push(new THREE.Vector2(rMid, height - grooveDepth));
+        pts.push(new THREE.Vector2(rOuter, height));
+      }
+      pts.push(new THREE.Vector2(radius - 0.001, height));
+      pts.push(new THREE.Vector2(radius, height - 0.001));
+      pts.push(new THREE.Vector2(radius, 0));
+
+      const geo = new THREE.LatheGeometry(pts, 56);
+      geo.rotateX(Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildWaterMeter(parent, pos, scaleFactor, partId, matBody, matBrass, matDial) {
+      const g = new THREE.Group();
+      g.position.copy(pos);
+
+      const s = scaleFactor;
+      const nutGeo = new THREE.CylinderGeometry(0.030 * s, 0.030 * s, 0.016 * s, 6);
+      const topNut = new THREE.Mesh(nutGeo, matBrass);
+      topNut.position.y = -0.008 * s;
+      g.add(registerMesh(topNut, partId));
+
+      const bodyGeo = new THREE.CylinderGeometry(0.027 * s, 0.027 * s, 0.10 * s, 28);
+      const body = new THREE.Mesh(bodyGeo, matBody);
+      body.position.y = -0.066 * s;
+      g.add(registerMesh(body, partId));
+
+      const dialHousingGeo = new THREE.CylinderGeometry(0.038 * s, 0.040 * s, 0.032 * s, 32);
+      dialHousingGeo.rotateX(Math.PI / 2);
+      const dialHousing = new THREE.Mesh(dialHousingGeo, matBody);
+      dialHousing.position.set(0, -0.066 * s, 0.022 * s);
+      g.add(registerMesh(dialHousing, partId));
+
+      const bezelGeo = new THREE.TorusGeometry(0.036 * s, 0.004 * s, 12, 32);
+      const bezel = new THREE.Mesh(bezelGeo, matBrass);
+      bezel.position.set(0, -0.066 * s, 0.038 * s);
+      g.add(registerMesh(bezel, partId));
+
+      const faceGeo = new THREE.CircleGeometry(0.034 * s, 32);
+      const face = new THREE.Mesh(faceGeo, matDial);
+      face.position.set(0, -0.066 * s, 0.039 * s);
+      g.add(registerMesh(face, partId));
+
+      const botNut = new THREE.Mesh(nutGeo, matBrass);
+      botNut.position.y = -0.124 * s;
+      g.add(registerMesh(botNut, partId));
+
+      const tailGeo = new THREE.CylinderGeometry(0.021 * s, 0.021 * s, 0.024 * s, 24);
+      const tail = new THREE.Mesh(tailGeo, matBrass);
+      tail.position.y = -0.144 * s;
+      g.add(registerMesh(tail, partId));
+
+      parent.add(g);
+    }
+
+    // =========================================================================
+    // 4. CONSTRUCCIÓN COMPLETA DEL SISTEMA HIDRÁULICO 3D
+    // =========================================================================
+    function buildCompleteSystem() {
+      const root = new THREE.Group();
+      scene.add(root);
+
+      const matsValve15 = createValveMaterials('valvulas_1_5');
+      const matsBypass = createValveMaterials('valvula_bypass');
+      const matsValve10 = createValveMaterials('valvulas_1');
+      const matsValve05 = createValveMaterials('valvula_0_5');
+
+      const matConn15PPR = createPartMaterial('conectores_1_5', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+      const matConn15Metal = createPartMaterial('conectores_1_5', { color: COLORS.connectorBrass, metalness: 0.85, roughness: 0.26 });
+
+      const matConn10PPR = createPartMaterial('conectores_1', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+      const matConn10Metal = createPartMaterial('conectores_1', { color: COLORS.connectorBrass, metalness: 0.85, roughness: 0.26 });
+
+      const matConn05PPR = createPartMaterial('conectores_0_5', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+      const matConn05Metal = createPartMaterial('conectores_0_5', { color: COLORS.connectorBrass, metalness: 0.85, roughness: 0.26 });
+
+      const matPipe15 = createPartMaterial('tuberia_1_5', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+      const matCodos15 = createPartMaterial('codos_1_5', { color: COLORS.tuboplusDark, metalness: 0.08, roughness: 0.40 });
+      const matTes15 = createPartMaterial('tes_1_5', { color: COLORS.tuboplusDark, metalness: 0.08, roughness: 0.40 });
+
+      const matPipe10 = createPartMaterial('tuberia_1', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+      const matTe10 = createPartMaterial('te_1', { color: COLORS.tuboplusDark, metalness: 0.08, roughness: 0.40 });
+      const matCodo10 = createPartMaterial('codo_1', { color: COLORS.tuboplusDark, metalness: 0.08, roughness: 0.40 });
+
+      const matPipe05 = createPartMaterial('tuberia_0_5', { color: COLORS.tuboplus, metalness: 0.08, roughness: 0.42 });
+
+      // -----------------------------------------------------------------------
+      // A) MANIFOLD PRINCIPAL 6" × 90 cm + PARED INTERNA EN X = +0.15 m
+      // -----------------------------------------------------------------------
+      mainTubeMaterial = createPartMaterial('tubo_principal', { color: COLORS.steelMain, metalness: 0.82, roughness: 0.26 });
+      const mainTubeMesh = new THREE.Mesh(
+        createMainTubeGeometry(DIM.tubeRadius, DIM.tubeTotalLength),
+        mainTubeMaterial
+      );
+      root.add(registerMesh(mainTubeMesh, 'tubo_principal'));
+
+      const seamWeldMat = createPartMaterial('tubo_principal', { color: 0xb8c2ce, metalness: 0.80, roughness: 0.34 });
+      const seamWeldGeo = new THREE.TorusGeometry(DIM.tubeRadius + 0.0005, 0.0026, 16, 64);
+      seamWeldGeo.rotateY(Math.PI / 2);
+      const seamWeldMesh = new THREE.Mesh(seamWeldGeo, seamWeldMat);
+      seamWeldMesh.position.set(DIM.dividerX, 0, 0);
+      root.add(registerMesh(seamWeldMesh, 'tubo_principal'));
+
+      // Pared divisoria interna sólida
+      internalBaffleMaterial = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.80,
+        roughness: 0.28,
+        envMapIntensity: 1.2
+      });
+      const baffleGeo = new THREE.CylinderGeometry(DIM.tubeRadius - 0.002, DIM.tubeRadius - 0.002, 0.008, 64);
+      baffleGeo.rotateZ(Math.PI / 2);
+      const baffleMesh = new THREE.Mesh(baffleGeo, internalBaffleMaterial);
+      baffleMesh.position.set(DIM.dividerX, 0, 0);
+      root.add(baffleMesh);
+
+      // Etiquetas 3D de modo Rayos X ("60 cm" y "30 cm")
+      internalGuidesGroup = new THREE.Group();
+      internalGuidesGroup.visible = false;
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+      const guideY = 0.205;
+
+      const pts60 = [
+        new THREE.Vector3(-0.45, guideY - 0.014, 0.07),
+        new THREE.Vector3(-0.45, guideY + 0.014, 0.07),
+        new THREE.Vector3(-0.45, guideY, 0.07),
+        new THREE.Vector3(0.145, guideY, 0.07),
+        new THREE.Vector3(0.145, guideY + 0.014, 0.07),
+        new THREE.Vector3(0.145, guideY - 0.014, 0.07)
+      ];
+      internalGuidesGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts60), lineMat));
+
+      const pts30 = [
+        new THREE.Vector3(0.155, guideY - 0.014, 0.07),
+        new THREE.Vector3(0.155, guideY + 0.014, 0.07),
+        new THREE.Vector3(0.155, guideY, 0.07),
+        new THREE.Vector3(0.45, guideY, 0.07),
+        new THREE.Vector3(0.45, guideY + 0.014, 0.07),
+        new THREE.Vector3(0.45, guideY - 0.014, 0.07)
+      ];
+      internalGuidesGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts30), lineMat));
+
+      const sp60 = createLabelSprite('60 cm', 'rgba(15, 23, 42, 0.92)', '#38bdf8', 0.16);
+      sp60.position.set(-0.15, guideY + 0.042, 0.07);
+      internalGuidesGroup.add(sp60);
+
+      const sp30 = createLabelSprite('30 cm', 'rgba(15, 23, 42, 0.92)', '#38bdf8', 0.16);
+      sp30.position.set(0.30, guideY + 0.042, 0.07);
+      internalGuidesGroup.add(sp30);
+
+      const spWall = createLabelSprite('Pared interna', 'rgba(8, 51, 68, 0.94)', '#38bdf8', 0.18);
+      spWall.position.set(DIM.dividerX, -0.145, 0.09);
+      internalGuidesGroup.add(spWall);
+      root.add(internalGuidesGroup);
+
+      // 2 Bridas ciegas de limpieza 2" al frente (+Z)
+      const matFlange = createPartMaterial('bridas', { color: COLORS.flangeGray, metalness: 0.80, roughness: 0.30 });
+      const matFlangeFace = createPartMaterial('bridas', { color: 0xaab4c2, metalness: 0.84, roughness: 0.25 });
+      const matBolt = createPartMaterial('bridas', { color: 0x9aa4b2, metalness: 0.85, roughness: 0.28 });
+      const matGasket = createPartMaterial('bridas', { color: COLORS.gasketDark, metalness: 0.12, roughness: 0.86, envMapIntensity: 0.4 });
+
+      const nozzleGeo = new THREE.CylinderGeometry(DIM.flangeNozzleOuterR, DIM.flangeNozzleOuterR, 0.064, 48);
+      nozzleGeo.rotateX(Math.PI / 2);
+      const nozzleWeldGeo = new THREE.TorusGeometry(DIM.flangeNozzleOuterR + 0.001, 0.004, 16, 48);
+
+      const rearFlangeZ = 0.118;
+      const rearFlangeThick = 0.014;
+      const rearFlangeGeo = createFlangeDiscGeometry(DIM.flangeOuterR, rearFlangeThick, DIM.flangeBoltCircleR, DIM.flangeBoltHoleR, DIM.flangeNozzleInnerR);
+
+      const gasketThick = 0.003;
+      const gasketZ = rearFlangeZ + rearFlangeThick + 0.0013 + gasketThick / 2;
+      const gasketGeo = new THREE.CylinderGeometry(0.045, 0.045, gasketThick, 48);
+      gasketGeo.rotateX(Math.PI / 2);
+
+      const blindFlangeThick = 0.016;
+      const blindFlangeZ = gasketZ + gasketThick / 2 + 0.0013;
+      const blindFlangeGeo = createFlangeDiscGeometry(DIM.flangeOuterR, blindFlangeThick, DIM.flangeBoltCircleR, DIM.flangeBoltHoleR, 0);
+
+      const raisedFaceZ = blindFlangeZ + blindFlangeThick + 0.0012;
+      const raisedFaceGeo = createRaisedFaceGeometry(DIM.flangeRaisedFaceR, 0.0026);
+
+      const boltAngles = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
+      const studCenterZ = (rearFlangeZ + blindFlangeZ + blindFlangeThick) / 2;
+      const studGeo = new THREE.CylinderGeometry(0.0065, 0.0065, 0.068, 20);
+      studGeo.rotateX(Math.PI / 2);
+      const washerGeo = new THREE.CylinderGeometry(0.0122, 0.0122, 0.0022, 24);
+      washerGeo.rotateX(Math.PI / 2);
+      const hexNutGeo = new THREE.CylinderGeometry(0.0118, 0.0118, 0.010, 6);
+      hexNutGeo.rotateX(Math.PI / 2);
+
+      const frontWasherZ = blindFlangeZ + blindFlangeThick + 0.0025;
+      const frontNutZ = frontWasherZ + 0.0062;
+      const rearWasherZ = rearFlangeZ - 0.0025;
+      const rearNutZ = rearWasherZ - 0.0062;
+
+      for (const fx of DIM.flangesX) {
+        const fg = new THREE.Group();
+        fg.position.x = fx;
+
+        const nozzle = new THREE.Mesh(nozzleGeo, matFlange);
+        nozzle.position.set(0, 0, 0.090);
+        fg.add(registerMesh(nozzle, 'bridas'));
+
+        const weld = new THREE.Mesh(nozzleWeldGeo, matFlange);
+        weld.position.set(0, 0, DIM.tubeRadius - 0.003);
+        fg.add(registerMesh(weld, 'bridas'));
+
+        const rFlange = new THREE.Mesh(rearFlangeGeo, matFlange);
+        rFlange.position.set(0, 0, rearFlangeZ);
+        fg.add(registerMesh(rFlange, 'bridas'));
+
+        const gasket = new THREE.Mesh(gasketGeo, matGasket);
+        gasket.position.set(0, 0, gasketZ);
+        fg.add(registerMesh(gasket, 'bridas'));
+
+        const bFlange = new THREE.Mesh(blindFlangeGeo, matFlange);
+        bFlange.position.set(0, 0, blindFlangeZ);
+        fg.add(registerMesh(bFlange, 'bridas'));
+
+        const rFace = new THREE.Mesh(raisedFaceGeo, matFlangeFace);
+        rFace.position.set(0, 0, raisedFaceZ);
+        fg.add(registerMesh(rFace, 'bridas'));
+
+        for (const ang of boltAngles) {
+          const bx = Math.cos(ang) * DIM.flangeBoltCircleR;
+          const by = Math.sin(ang) * DIM.flangeBoltCircleR;
+
+          const stud = new THREE.Mesh(studGeo, matBolt);
+          stud.position.set(bx, by, studCenterZ);
+          fg.add(registerMesh(stud, 'bridas'));
+
+          const fW = new THREE.Mesh(washerGeo, matBolt);
+          fW.position.set(bx, by, frontWasherZ);
+          fg.add(registerMesh(fW, 'bridas'));
+
+          const fN = new THREE.Mesh(hexNutGeo, matBolt);
+          fN.position.set(bx, by, frontNutZ);
+          fN.rotation.z = ang;
+          fg.add(registerMesh(fN, 'bridas'));
+
+          const rW = new THREE.Mesh(washerGeo, matBolt);
+          rW.position.set(bx, by, rearWasherZ);
+          fg.add(registerMesh(rW, 'bridas'));
+
+          const rN = new THREE.Mesh(hexNutGeo, matBolt);
+          rN.position.set(bx, by, rearNutZ);
+          rN.rotation.z = ang + Math.PI / 6;
+          fg.add(registerMesh(rN, 'bridas'));
+        }
+        root.add(fg);
+      }
+
+      // 2 Ménsulas de soporte atrás (pared en Z = -0.17, tope Y = +0.28)
+      const matBrackets = createPartMaterial('mensulas', { color: COLORS.bracketGray, metalness: 0.80, roughness: 0.30 });
+      const plateGeo = createWallBracketPlateGeometry();
+      const braceGeo = createDiagonalBraceGeometry();
+      const cradleGeo = new THREE.BoxGeometry(0.042, 0.056, 0.080);
+
+      for (const bx of DIM.bracketsX) {
+        const bg = new THREE.Group();
+        bg.position.x = bx;
+        bg.add(registerMesh(new THREE.Mesh(plateGeo, matBrackets), 'mensulas'));
+        bg.add(registerMesh(new THREE.Mesh(braceGeo, matBrackets), 'mensulas'));
+        const cradle = new THREE.Mesh(cradleGeo, matBrackets);
+        cradle.position.set(0, 0, -0.118);
+        bg.add(registerMesh(cradle, 'mensulas'));
+        root.add(bg);
+      }
+
+      // -----------------------------------------------------------------------
+      // B) NIPLES SUPERIORES 1 1/2" + CONECTORES (2) + VÁLVULAS DESMONTABLES (2)
+      // -----------------------------------------------------------------------
+      const matTopNipples = createPartMaterial('niples_sup', { color: COLORS.steelMain });
+      const n15TopTipY = 0.160;
+      const n15Geo = createThreadedNippleGeometry({
+        outerR: DIM.n15OuterR,
+        innerR: DIM.n15InnerR,
+        embedDepth: 0.024,
+        visibleHeight: n15TopTipY - DIM.tubeRadius,
+        threadCount: 6,
+        threadLength: 0.028,
+        threadDepth: 0.0014,
+        weldRadius: 0.0036
+      });
+
+      const v15Diam = DIM.p15R * 2;
+      const v15Len = v15Diam * 2.85; // ~0.1368 m
+      const conn15Len = 0.044;
+
+      const topConnEndY = n15TopTipY + conn15Len; // 0.204
+      const topShortEndY = topConnEndY + 0.026; // 0.230
+      const topValveCenterY = topShortEndY + v15Len / 2; // 0.2984
+      const topValveTopY = topShortEndY + v15Len; // 0.3668
+
+      DIM.topNipplesX.forEach((tx, idx) => {
+        const mesh = new THREE.Mesh(n15Geo, matTopNipples);
+        mesh.position.set(tx, DIM.tubeRadius, 0);
+        root.add(registerMesh(mesh, 'niples_sup'));
+
+        addThreadedConnector(
+          root,
+          new THREE.Vector3(tx, n15TopTipY + conn15Len / 2, 0),
+          new THREE.Vector3(0, 1, 0),
+          DIM.p15R,
+          conn15Len,
+          matConn15PPR,
+          matConn15Metal,
+          'conectores_1_5'
+        );
+
+        addStraightPipe(
+          root,
+          new THREE.Vector3(tx, topConnEndY, 0),
+          new THREE.Vector3(tx, topShortEndY, 0),
+          DIM.p15R,
+          matPipe15,
+          'tuberia_1_5',
+          { name: idx === 0 ? 'Acople entrada 60 cm' : 'Acople entrada 30 cm', diam: '1 1/2"' }
+        );
+
+        placeTuboplusValve(
+          root,
+          new THREE.Vector3(tx, topValveCenterY, 0),
+          new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(0, 0, 1),
+          v15Diam,
+          false,
+          matsValve15,
+          'valvulas_1_5'
+        );
+      });
+
+      // -----------------------------------------------------------------------
+      // C) SALIDAS INFERIORES: 3 DE 1 1/2" Y 1 DE 1/2" CON VÁLVULAS Y MEDIDORES
+      // -----------------------------------------------------------------------
+      const matBottomLarge = createPartMaterial('niples_inf_1_5', { color: COLORS.steelMain });
+      const n15DownGeo = n15Geo.clone();
+      n15DownGeo.rotateX(Math.PI);
+
+      const meterDialTex = createDialTexture({ isMeter: true });
+      const matMeterLargeBody = createPartMaterial('medidores_1_5', { color: COLORS.meterBlue, metalness: 0.55, roughness: 0.35 });
+      const matMeterLargeBrass = createPartMaterial('medidores_1_5', { color: COLORS.goldBrass, metalness: 0.85, roughness: 0.28 });
+      const matMeterLargeDial = createPartMaterial('medidores_1_5', { color: 0xffffff, metalness: 0.05, roughness: 0.3, map: meterDialTex });
+
+      const botConn1EndY = -n15TopTipY - conn15Len;
+      const botShort1EndY = botConn1EndY - 0.026;
+      const botValveCenterY = botShort1EndY - v15Len / 2;
+      const botValveEndY = botShort1EndY - v15Len;
+      const botShort2EndY = botValveEndY - 0.026;
+      const botConn2EndY = botShort2EndY - conn15Len;
+
+      DIM.bottomNipplesLargeX.forEach((bx, idx) => {
+        const mesh = new THREE.Mesh(n15DownGeo, matBottomLarge);
+        mesh.position.set(bx, -DIM.tubeRadius, 0);
+        root.add(registerMesh(mesh, 'niples_inf_1_5'));
+
+        addThreadedConnector(
+          root,
+          new THREE.Vector3(bx, -n15TopTipY - conn15Len / 2, 0),
+          new THREE.Vector3(0, -1, 0),
+          DIM.p15R,
+          conn15Len,
+          matConn15PPR,
+          matConn15Metal,
+          'conectores_1_5'
+        );
+
+        addStraightPipe(
+          root,
+          new THREE.Vector3(bx, botConn1EndY, 0),
+          new THREE.Vector3(bx, botShort1EndY, 0),
+          DIM.p15R,
+          matPipe15,
+          'tuberia_1_5',
+          { name: `Acople salida #${idx + 1}`, diam: '1 1/2"' }
+        );
+
+        placeTuboplusValve(
+          root,
+          new THREE.Vector3(bx, botValveCenterY, 0),
+          new THREE.Vector3(0, -1, 0),
+          new THREE.Vector3(0, 0, 1),
+          v15Diam,
+          false,
+          matsValve15,
+          'valvulas_1_5'
+        );
+
+        addStraightPipe(
+          root,
+          new THREE.Vector3(bx, botValveEndY, 0),
+          new THREE.Vector3(bx, botShort2EndY, 0),
+          DIM.p15R,
+          matPipe15,
+          'tuberia_1_5',
+          { name: `Acople medidor #${idx + 1}`, diam: '1 1/2"' }
+        );
+
+        addThreadedConnector(
+          root,
+          new THREE.Vector3(bx, botShort2EndY - conn15Len / 2, 0),
+          new THREE.Vector3(0, 1, 0),
+          DIM.p15R,
+          conn15Len,
+          matConn15PPR,
+          matConn15Metal,
+          'conectores_1_5'
+        );
+
+        buildWaterMeter(
+          root,
+          new THREE.Vector3(bx, botConn2EndY, 0),
+          1.0,
+          'medidores_1_5',
+          matMeterLargeBody,
+          matMeterLargeBrass,
+          matMeterLargeDial
+        );
+      });
+
+      // Salida inferior izquierda de 1/2" (X = -0.35)
+      const matBottomSmall = createPartMaterial('niple_inf_0_5', { color: COLORS.steelMain });
+      const n05TipY = -0.148;
+      const n05Geo = createThreadedNippleGeometry({
+        outerR: DIM.n05OuterR,
+        innerR: DIM.n05InnerR,
+        embedDepth: 0.020,
+        visibleHeight: Math.abs(n05TipY) - DIM.tubeRadius,
+        threadCount: 6,
+        threadLength: 0.022,
+        threadDepth: 0.0009,
+        weldRadius: 0.0024,
+        radialSegments: 36
+      });
+      n05Geo.rotateX(Math.PI);
+
+      const smallNippleMesh = new THREE.Mesh(n05Geo, matBottomSmall);
+      smallNippleMesh.position.set(DIM.bottomNippleSmallX, -DIM.tubeRadius, 0);
+      root.add(registerMesh(smallNippleMesh, 'niple_inf_0_5'));
+
+      const v05VisualDiam = 0.026;
+      const v05Len = v05VisualDiam * 2.85;
+      const conn05Len = 0.032;
+
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, n05TipY - conn05Len / 2, 0),
+        new THREE.Vector3(0, -1, 0),
+        DIM.p05R,
+        conn05Len,
+        matConn05PPR,
+        matConn05Metal,
+        'conectores_0_5'
+      );
+
+      const s05_1Start = n05TipY - conn05Len;
+      const s05_1End = s05_1Start - 0.022;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_1Start, 0),
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_1End, 0),
+        DIM.p05R,
+        matPipe05,
+        'tuberia_0_5',
+        { name: 'Acople salida 1/2"', diam: '1/2"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_1End - v05Len / 2, 0),
+        new THREE.Vector3(0, -1, 0),
+        new THREE.Vector3(0, 0, 1),
+        v05VisualDiam,
+        false,
+        matsValve05,
+        'valvula_0_5'
+      );
+
+      const s05_2Start = s05_1End - v05Len;
+      const s05_2End = s05_2Start - 0.022;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_2Start, 0),
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_2End, 0),
+        DIM.p05R,
+        matPipe05,
+        'tuberia_0_5',
+        { name: 'Acople medidor 1/2"', diam: '1/2"' }
+      );
+
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_2End - conn05Len / 2, 0),
+        new THREE.Vector3(0, 1, 0),
+        DIM.p05R,
+        conn05Len,
+        matConn05PPR,
+        matConn05Metal,
+        'conectores_0_5'
+      );
+
+      const matMeterSmallBody = createPartMaterial('medidor_0_5', { color: COLORS.meterBlue, metalness: 0.55, roughness: 0.35 });
+      const matMeterSmallBrass = createPartMaterial('medidor_0_5', { color: COLORS.goldBrass, metalness: 0.85, roughness: 0.28 });
+      const matMeterSmallDial = createPartMaterial('medidor_0_5', { color: 0xffffff, metalness: 0.05, roughness: 0.3, map: meterDialTex });
+
+      buildWaterMeter(
+        root,
+        new THREE.Vector3(DIM.bottomNippleSmallX, s05_2End - conn05Len, 0),
+        0.58,
+        'medidor_0_5',
+        matMeterSmallBody,
+        matMeterSmallBrass,
+        matMeterSmallDial
+      );
+
+      // -----------------------------------------------------------------------
+      // D) RAMAL IZQUIERDO DE 1" (ESTRÍCTAMENTE HORIZONTAL EN Y = 0)
+      // -----------------------------------------------------------------------
+      const matExpNipple = createPartMaterial('niple_lat_1', { color: COLORS.steelMain });
+      const n10VisH = 0.065;
+      const expNippleGeo = createThreadedNippleGeometry({
+        outerR: DIM.n10OuterR,
+        innerR: DIM.n10InnerR,
+        embedDepth: 0.022,
+        visibleHeight: n10VisH,
+        threadCount: 6,
+        threadLength: 0.024,
+        threadDepth: 0.0011,
+        weldRadius: 0.0030,
+        radialSegments: 44
+      });
+      expNippleGeo.rotateZ(Math.PI / 2);
+      const expNippleMesh = new THREE.Mesh(expNippleGeo, matExpNipple);
+      expNippleMesh.position.set(-DIM.tubeTotalLength / 2, 0, 0);
+      root.add(registerMesh(expNippleMesh, 'niple_lat_1'));
+
+      // Conector 1" #1 en niple lateral izquierdo
+      const conn10Len = 0.038;
+      const conn10EndX = -0.515 - conn10Len;
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(-0.515 - conn10Len / 2, 0, 0),
+        new THREE.Vector3(-1, 0, 0),
+        DIM.p10R,
+        conn10Len,
+        matConn10PPR,
+        matConn10Metal,
+        'conectores_1'
+      );
+
+      // Tramo corto hacia la T 1"
+      const tee10X = conn10EndX - 0.024 - 0.040;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(conn10EndX, 0, 0),
+        new THREE.Vector3(tee10X + 0.040, 0, 0),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Acople lateral 1" a T', diam: '1"' }
+      );
+
+      // T Tuboplus 1"
+      addStraightPipe(root, new THREE.Vector3(tee10X + 0.042, 0, 0), new THREE.Vector3(tee10X - 0.042, 0, 0), DIM.p10R * 1.12, matTe10, 'te_1');
+      addStraightPipe(root, new THREE.Vector3(tee10X, 0, 0), new THREE.Vector3(tee10X, 0.044, 0), DIM.p10R * 1.12, matTe10, 'te_1');
+      addCollar(root, new THREE.Vector3(tee10X + 0.036, 0, 0), new THREE.Vector3(1, 0, 0), DIM.p10CollarR, 0.018, matTe10, 'te_1');
+      addCollar(root, new THREE.Vector3(tee10X - 0.036, 0, 0), new THREE.Vector3(1, 0, 0), DIM.p10CollarR, 0.018, matTe10, 'te_1');
+      addCollar(root, new THREE.Vector3(tee10X, 0.038, 0), new THREE.Vector3(0, 1, 0), DIM.p10CollarR, 0.018, matTe10, 'te_1');
+
+      // Derivación superior de la T 1": tramo corto -> Válvula 1" -> tramo corto -> Conector 1" -> Bushing 1"×1/4" -> Manómetro
+      const v10Diam = DIM.p10R * 2;
+      const v10Len = v10Diam * 2.85;
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(tee10X, 0.040, 0),
+        new THREE.Vector3(tee10X, 0.064, 0),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Acople inferior manómetro', diam: '1"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(tee10X, 0.064 + v10Len / 2, 0),
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(0, 0, 1),
+        v10Diam,
+        false,
+        matsValve10,
+        'valvulas_1'
+      );
+
+      const gaugeShortStartY = 0.064 + v10Len;
+      const gaugeShortEndY = gaugeShortStartY + 0.022;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(tee10X, gaugeShortStartY, 0),
+        new THREE.Vector3(tee10X, gaugeShortEndY, 0),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Acople superior manómetro', diam: '1"' }
+      );
+
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(tee10X, gaugeShortEndY + conn10Len / 2, 0),
+        new THREE.Vector3(0, -1, 0),
+        DIM.p10R,
+        conn10Len,
+        matConn10PPR,
+        matConn10Metal,
+        'conectores_1'
+      );
+
+      // Reducción Bushing de latón 1" × 1/4" NPT
+      const matBushing = createPartMaterial('bushing', { color: COLORS.goldBrass, metalness: 0.88, roughness: 0.24 });
+      const bushingY = gaugeShortEndY + conn10Len + 0.008;
+      const bushingMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.018, 6), matBushing);
+      bushingMesh.position.set(tee10X, bushingY, 0);
+      root.add(registerMesh(bushingMesh, 'bushing'));
+
+      // Manómetro
+      const matGaugeMetal = createPartMaterial('manometro', { color: 0xd1d5db, metalness: 0.88, roughness: 0.22 });
+      const matGaugeBrass = createPartMaterial('manometro', { color: COLORS.goldBrass, metalness: 0.84, roughness: 0.28 });
+      const matGaugeDial = createPartMaterial('manometro', {
+        color: 0xffffff,
+        metalness: 0.05,
+        roughness: 0.28,
+        map: createDialTexture({ title: 'PSI', isMeter: false })
+      });
+      const gaugeGroup = new THREE.Group();
+      gaugeGroup.position.set(tee10X, bushingY + 0.068, 0);
+      const gStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.036, 20), matGaugeBrass);
+      gStem.position.y = -0.044;
+      gaugeGroup.add(registerMesh(gStem, 'manometro'));
+      const gCaseGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.028, 36);
+      gCaseGeo.rotateX(Math.PI / 2);
+      gaugeGroup.add(registerMesh(new THREE.Mesh(gCaseGeo, matGaugeMetal), 'manometro'));
+      const gBezel = new THREE.Mesh(new THREE.TorusGeometry(0.040, 0.004, 12, 36), matGaugeMetal);
+      gBezel.position.z = 0.014;
+      gaugeGroup.add(registerMesh(gBezel, 'manometro'));
+      const gFace = new THREE.Mesh(new THREE.CircleGeometry(0.039, 36), matGaugeDial);
+      gFace.position.z = 0.015;
+      gaugeGroup.add(registerMesh(gFace, 'manometro'));
+      root.add(gaugeGroup);
+
+      // Derivación horizontal izquierda de la T 1" (Y = 0):
+      // Tramo 10 cm -> Codo 90° girando hacia +Z -> tramo recto -> Válvula 1" -> tramo corto -> Conector 1" -> Vaso 4L
+      const elbow10CornerX = tee10X - 0.040 - 0.100 - 0.036;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(tee10X - 0.040, 0, 0),
+        new THREE.Vector3(elbow10CornerX + 0.036, 0, 0),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Separación T a codo 90°', diam: '1"' }
+      );
+
+      addTuboplusElbow(
+        root,
+        new THREE.Vector3(elbow10CornerX, 0, 0),
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, 1),
+        DIM.p10R,
+        DIM.p10CollarR,
+        matCodo10,
+        'codo_1',
+        0.036
+      );
+
+      const v10FrontStartZ = 0.036 + 0.080;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(elbow10CornerX, 0, 0.036),
+        new THREE.Vector3(elbow10CornerX, 0, v10FrontStartZ),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Tramo frontal a válvula vaso', diam: '1"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(elbow10CornerX, 0, v10FrontStartZ + v10Len / 2),
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(0, 1, 0),
+        v10Diam,
+        false,
+        matsValve10,
+        'valvulas_1'
+      );
+
+      const tankShortStartZ = v10FrontStartZ + v10Len;
+      const tankShortEndZ = tankShortStartZ + 0.024;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(elbow10CornerX, 0, tankShortStartZ),
+        new THREE.Vector3(elbow10CornerX, 0, tankShortEndZ),
+        DIM.p10R,
+        matPipe10,
+        'tuberia_1',
+        { name: 'Acople vaso de expansión', diam: '1"' }
+      );
+
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(elbow10CornerX, 0, tankShortEndZ + conn10Len / 2),
+        new THREE.Vector3(0, 0, -1),
+        DIM.p10R,
+        conn10Len,
+        matConn10PPR,
+        matConn10Metal,
+        'conectores_1'
+      );
+
+      // Vaso de expansión de 4 litros (Y = 0)
+      const matTankRed = createPartMaterial('vaso_expansion', { color: COLORS.tankRed, metalness: 0.35, roughness: 0.32 });
+      const matTankMetal = createPartMaterial('vaso_expansion', { color: COLORS.steelMain, metalness: 0.85, roughness: 0.26 });
+      const tankGroup = new THREE.Group();
+      tankGroup.position.set(elbow10CornerX, 0, tankShortEndZ + conn10Len + 0.154);
+
+      tankGroup.add(registerMesh(new THREE.Mesh(new THREE.SphereGeometry(0.140, 48, 36), matTankRed), 'vaso_expansion'));
+      const tankSeam = new THREE.Mesh(new THREE.TorusGeometry(0.140, 0.004, 12, 48), matTankRed);
+      tankSeam.rotation.x = Math.PI / 2;
+      tankGroup.add(registerMesh(tankSeam, 'vaso_expansion'));
+
+      const neckGroup = new THREE.Group();
+      neckGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1));
+      const tankFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.016, 32), matTankMetal);
+      tankFlange.position.y = 0.138;
+      neckGroup.add(registerMesh(tankFlange, 'vaso_expansion'));
+      const tankHex = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.022, 6), matTankMetal);
+      tankHex.position.y = 0.154;
+      neckGroup.add(registerMesh(tankHex, 'vaso_expansion'));
+      tankGroup.add(neckGroup);
+
+      const airValve = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.018, 16), matTankMetal);
+      airValve.rotation.x = Math.PI / 2;
+      airValve.position.z = 0.146;
+      tankGroup.add(registerMesh(airValve, 'vaso_expansion'));
+      root.add(tankGroup);
+
+      // -----------------------------------------------------------------------
+      // E) CIRCUITO SUPERIOR (1 1/2"), PRESURIZADOR Y BYPASS
+      // -----------------------------------------------------------------------
+      const bend15 = 0.045;
+      const lineTopY = 0.62;
+      const lineDisY = 0.46;
+      const bypassY = -0.02;
+      const disX = 0.64;
+      const sucX = 0.92;
+      const pumpY = -0.36;
+
+      // Bajada alimentación Tinaco (X = -0.46)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(-0.46, 0.88, 0),
+        new THREE.Vector3(-0.46, lineTopY + bend15, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Bajada alimentación Tinaco', diam: '1 1/2"' }
+      );
+
+      tinacoArrowGroup = new THREE.Group();
+      const arrowMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55, roughness: 0.3 });
+      const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.055, 16), arrowMat);
+      arrowShaft.position.set(-0.46, 0.96, 0);
+      tinacoArrowGroup.add(arrowShaft);
+      const arrowCone = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.042, 20), arrowMat);
+      arrowCone.rotation.x = Math.PI;
+      arrowCone.position.set(-0.46, 0.915, 0);
+      tinacoArrowGroup.add(arrowCone);
+      const tinacoTag = createLabelSprite('Entrada Tinaco', 'rgba(15, 23, 42, 0.92)', '#38bdf8', 0.22);
+      tinacoTag.position.set(-0.46, 1.04, 0);
+      tinacoArrowGroup.add(tinacoTag);
+      root.add(tinacoArrowGroup);
+
+      // Codo 90° #1
+      addTuboplusElbow(root, new THREE.Vector3(-0.46, lineTopY, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend15);
+
+      // Cabezal superior izquierdo -> T (X = +0.30)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(-0.46 + bend15, lineTopY, 0),
+        new THREE.Vector3(0.30 - 0.048, lineTopY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Cabezal superior izquierdo', diam: '1 1/2"' }
+      );
+
+      // T Tuboplus 1 1/2" #1 (X = +0.30, Y = 0.62)
+      addStraightPipe(root, new THREE.Vector3(0.30 - 0.052, lineTopY, 0), new THREE.Vector3(0.30 + 0.052, lineTopY, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addStraightPipe(root, new THREE.Vector3(0.30, lineTopY, 0), new THREE.Vector3(0.30, lineTopY - 0.052, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(0.30 - 0.046, lineTopY, 0), new THREE.Vector3(1, 0, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(0.30 + 0.046, lineTopY, 0), new THREE.Vector3(1, 0, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(0.30, lineTopY - 0.046, 0), new THREE.Vector3(0, 1, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+
+      // Bajada desde T #1 a válvula cámara 30 cm
+      addStraightPipe(
+        root,
+        new THREE.Vector3(0.30, lineTopY - 0.048, 0),
+        new THREE.Vector3(0.30, topValveTopY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Bajada a cámara 30 cm', diam: '1 1/2"' }
+      );
+
+      // Cabezal superior derecho -> Codo 90° #2 (X = +0.92)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(0.30 + 0.048, lineTopY, 0),
+        new THREE.Vector3(sucX - bend15, lineTopY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Cabezal superior derecho', diam: '1 1/2"' }
+      );
+
+      // Codo 90° #2
+      addTuboplusElbow(root, new THREE.Vector3(sucX, lineTopY, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend15);
+
+      // Bajada succión superior -> T Bypass derecha (Y = -0.02)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(sucX, lineTopY - bend15, 0),
+        new THREE.Vector3(sucX, bypassY + 0.048, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Bajada succión presurizador', diam: '1 1/2"' }
+      );
+
+      // T Tuboplus 1 1/2" #2 (Bypass derecha)
+      addStraightPipe(root, new THREE.Vector3(sucX, bypassY + 0.052, 0), new THREE.Vector3(sucX, bypassY - 0.052, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addStraightPipe(root, new THREE.Vector3(sucX, bypassY, 0), new THREE.Vector3(sucX - 0.052, bypassY, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(sucX, bypassY + 0.046, 0), new THREE.Vector3(0, 1, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(sucX, bypassY - 0.046, 0), new THREE.Vector3(0, 1, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(sucX - 0.046, bypassY, 0), new THREE.Vector3(1, 0, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+
+      // DEBAJO de T #2: tramo corto -> Válvula desmontable succión -> Conector 1 1/2" -> Presurizador
+      const sucValveStartY = bypassY - 0.048 - 0.024;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(sucX, bypassY - 0.048, 0),
+        new THREE.Vector3(sucX, sucValveStartY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Acople succión bomba', diam: '1 1/2"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(sucX, sucValveStartY - v15Len / 2, 0),
+        new THREE.Vector3(0, -1, 0),
+        new THREE.Vector3(0, 0, 1),
+        v15Diam,
+        false,
+        matsValve15,
+        'valvulas_1_5'
+      );
+
+      const sucValveEndY = sucValveStartY - v15Len;
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(sucX, sucValveEndY - conn15Len / 2, 0),
+        new THREE.Vector3(0, 1, 0),
+        DIM.p15R,
+        conn15Len,
+        matConn15PPR,
+        matConn15Metal,
+        'conectores_1_5'
+      );
+
+      // PRESURIZADOR (X = +0.92, Y = -0.36)
+      const matPumpNavy = createPartMaterial('presurizador', { color: COLORS.pumpNavy, metalness: 0.62, roughness: 0.34 });
+      const matPumpDark = createPartMaterial('presurizador', { color: COLORS.pumpDark, metalness: 0.48, roughness: 0.50 });
+      const matPumpMetal = createPartMaterial('presurizador', { color: COLORS.steelMain, metalness: 0.84, roughness: 0.26 });
+
+      const pumpGroup = new THREE.Group();
+      pumpGroup.position.set(sucX, pumpY, 0);
+
+      const voluteGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.070, 40);
+      voluteGeo.rotateX(Math.PI / 2);
+      pumpGroup.add(registerMesh(new THREE.Mesh(voluteGeo, matPumpNavy), 'presurizador'));
+
+      const frontCapGeo = new THREE.CylinderGeometry(0.082, 0.086, 0.016, 32);
+      frontCapGeo.rotateX(Math.PI / 2);
+      const frontCap = new THREE.Mesh(frontCapGeo, matPumpMetal);
+      frontCap.position.z = 0.038;
+      pumpGroup.add(registerMesh(frontCap, 'presurizador'));
+
+      const sucPort = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.075, 24), matPumpNavy);
+      sucPort.position.set(0, 0.105, 0);
+      pumpGroup.add(registerMesh(sucPort, 'presurizador'));
+
+      const disPort = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.070, 24), matPumpNavy);
+      disPort.rotation.z = Math.PI / 2;
+      disPort.position.set(-0.100, 0, 0);
+      pumpGroup.add(registerMesh(disPort, 'presurizador'));
+
+      const motorGeo = new THREE.CylinderGeometry(0.074, 0.074, 0.17, 32);
+      motorGeo.rotateX(Math.PI / 2);
+      const motor = new THREE.Mesh(motorGeo, matPumpNavy);
+      motor.position.z = -0.115;
+      pumpGroup.add(registerMesh(motor, 'presurizador'));
+
+      const finGeo = new THREE.BoxGeometry(0.006, 0.016, 0.13);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const fin = new THREE.Mesh(finGeo, matPumpNavy);
+        fin.position.set(Math.cos(ang) * 0.076, Math.sin(ang) * 0.076, -0.115);
+        fin.rotation.z = ang + Math.PI / 2;
+        pumpGroup.add(registerMesh(fin, 'presurizador'));
+      }
+
+      const fanCover = new THREE.Mesh(new THREE.SphereGeometry(0.074, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), matPumpDark);
+      fanCover.rotation.x = -Math.PI / 2;
+      fanCover.position.z = -0.20;
+      pumpGroup.add(registerMesh(fanCover, 'presurizador'));
+
+      const jBox = new THREE.Mesh(new THREE.BoxGeometry(0.070, 0.042, 0.076), matPumpDark);
+      jBox.position.set(0, 0.090, -0.108);
+      pumpGroup.add(registerMesh(jBox, 'presurizador'));
+
+      const baseShape = new THREE.Shape();
+      baseShape.moveTo(-0.115, -0.145);
+      baseShape.lineTo(0.115, -0.145);
+      baseShape.lineTo(0.078, -0.082);
+      baseShape.lineTo(-0.078, -0.082);
+      baseShape.closePath();
+      const baseGeo = new THREE.ExtrudeGeometry(baseShape, { depth: 0.22, bevelEnabled: false });
+      baseGeo.translate(0, 0, -0.19);
+      pumpGroup.add(registerMesh(new THREE.Mesh(baseGeo, matPumpDark), 'presurizador'));
+      root.add(pumpGroup);
+
+      // Descarga del Presurizador: Conector 1 1/2" -> tramo corto -> Codo 90° #3 (X = +0.64, Y = -0.36)
+      const disConnCenterX = sucX - 0.135 - conn15Len / 2;
+      addThreadedConnector(
+        root,
+        new THREE.Vector3(disConnCenterX, pumpY, 0),
+        new THREE.Vector3(-1, 0, 0),
+        DIM.p15R,
+        conn15Len,
+        matConn15PPR,
+        matConn15Metal,
+        'conectores_1_5'
+      );
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disConnCenterX - conn15Len / 2, pumpY, 0),
+        new THREE.Vector3(disX + bend15, pumpY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Descarga horizontal bomba', diam: '1 1/2"' }
+      );
+
+      // Codo 90° #3
+      addTuboplusElbow(root, new THREE.Vector3(disX, pumpY, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend15);
+
+      // DEBAJO de T Bypass izquierda: tramo corto -> Válvula desmontable descarga -> tramo corto -> T Bypass izquierda
+      const disValveCenterY = (pumpY + bend15 + bypassY - 0.048) / 2;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disX, pumpY + bend15, 0),
+        new THREE.Vector3(disX, disValveCenterY - v15Len / 2, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Acople inferior válvula descarga', diam: '1 1/2"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(disX, disValveCenterY, 0),
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(0, 0, 1),
+        v15Diam,
+        false,
+        matsValve15,
+        'valvulas_1_5'
+      );
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disX, disValveCenterY + v15Len / 2, 0),
+        new THREE.Vector3(disX, bypassY - 0.048, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Acople superior válvula descarga', diam: '1 1/2"' }
+      );
+
+      // T Tuboplus 1 1/2" #3 (Bypass izquierda)
+      addStraightPipe(root, new THREE.Vector3(disX, bypassY + 0.052, 0), new THREE.Vector3(disX, bypassY - 0.052, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addStraightPipe(root, new THREE.Vector3(disX, bypassY, 0), new THREE.Vector3(disX + 0.052, bypassY, 0), DIM.p15R * 1.12, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(disX, bypassY + 0.046, 0), new THREE.Vector3(0, 1, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(disX, bypassY - 0.046, 0), new THREE.Vector3(0, 1, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+      addCollar(root, new THREE.Vector3(disX + 0.046, bypassY, 0), new THREE.Vector3(1, 0, 0), DIM.p15CollarR, 0.024, matTes15, 'tes_1_5');
+
+      // PUENTE DE BYPASS HORIZONTAL (Y = -0.02) con válvula CERRADA
+      const bypassCenterX = (disX + sucX) / 2;
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disX + 0.048, bypassY, 0),
+        new THREE.Vector3(bypassCenterX - v15Len / 2, bypassY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Puente Bypass izquierdo', diam: '1 1/2"' }
+      );
+
+      placeTuboplusValve(
+        root,
+        new THREE.Vector3(bypassCenterX, bypassY, 0),
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, 1),
+        v15Diam,
+        true, // CERRADA en uso normal
+        matsBypass,
+        'valvula_bypass'
+      );
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(bypassCenterX + v15Len / 2, bypassY, 0),
+        new THREE.Vector3(sucX - 0.048, bypassY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Puente Bypass derecho', diam: '1 1/2"' }
+      );
+
+      // Subida de descarga desde T #3 hasta Codo 90° #4 (Y = +0.46)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disX, bypassY + 0.048, 0),
+        new THREE.Vector3(disX, lineDisY - bend15, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Subida presurizada superior', diam: '1 1/2"' }
+      );
+
+      // Codo 90° #4
+      addTuboplusElbow(root, new THREE.Vector3(disX, lineDisY, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend15);
+
+      // PUENTE RÍGIDO DE 4 CODOS DE 45° (dx = dz = 0.09 m, Z = -0.09 m, cero colisiones)
+      const bend45 = 0.028;
+      const dirDiagBack = new THREE.Vector3(-1, 0, -1).normalize();
+      const dirDiagFwd = new THREE.Vector3(-1, 0, 1).normalize();
+
+      const c45_1 = new THREE.Vector3(0.490, lineDisY, 0);
+      const c45_2 = new THREE.Vector3(0.400, lineDisY, -0.090);
+      const c45_3 = new THREE.Vector3(0.200, lineDisY, -0.090);
+      const c45_4 = new THREE.Vector3(0.110, lineDisY, 0);
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(disX - bend15, lineDisY, 0),
+        new THREE.Vector3(c45_1.x + bend45, lineDisY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Entrada a puente 45°', diam: '1 1/2"' }
+      );
+
+      addTuboplusElbow(root, c45_1, new THREE.Vector3(1, 0, 0), dirDiagBack, DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend45);
+
+      addStraightPipe(
+        root,
+        c45_1.clone().addScaledVector(dirDiagBack, bend45),
+        c45_2.clone().addScaledVector(dirDiagBack, -bend45),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Diagonal trasera puente 45°', diam: '1 1/2"' }
+      );
+
+      addTuboplusElbow(root, c45_2, dirDiagBack.clone().negate(), new THREE.Vector3(-1, 0, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend45);
+
+      addStraightPipe(
+        root,
+        new THREE.Vector3(c45_2.x - bend45, lineDisY, -0.090),
+        new THREE.Vector3(c45_3.x + bend45, lineDisY, -0.090),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Tramo trasero puente 45°', diam: '1 1/2"' }
+      );
+
+      addTuboplusElbow(root, c45_3, new THREE.Vector3(1, 0, 0), dirDiagFwd, DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend45);
+
+      addStraightPipe(
+        root,
+        c45_3.clone().addScaledVector(dirDiagFwd, bend45),
+        c45_4.clone().addScaledVector(dirDiagFwd, -bend45),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Diagonal delantera puente 45°', diam: '1 1/2"' }
+      );
+
+      addTuboplusElbow(root, c45_4, dirDiagFwd.clone().negate(), new THREE.Vector3(-1, 0, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend45);
+
+      // Retorno horizontal hacia Codo 90° #5 (X = -0.33, Y = +0.46)
+      addStraightPipe(
+        root,
+        new THREE.Vector3(c45_4.x - bend45, lineDisY, 0),
+        new THREE.Vector3(-0.33 + bend15, lineDisY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Retorno horizontal cámara 60 cm', diam: '1 1/2"' }
+      );
+
+      // Codo 90° #5
+      addTuboplusElbow(root, new THREE.Vector3(-0.33, lineDisY, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0), DIM.p15R, DIM.p15CollarR, matCodos15, 'codos_1_5', bend15);
+
+      // Bajada a válvula cámara 60 cm
+      addStraightPipe(
+        root,
+        new THREE.Vector3(-0.33, lineDisY - bend15, 0),
+        new THREE.Vector3(-0.33, topValveTopY, 0),
+        DIM.p15R,
+        matPipe15,
+        'tuberia_1_5',
+        { name: 'Bajada a cámara 60 cm', diam: '1 1/2"' }
+      );
+    }
+
+    // =========================================================================
+    // 5. CÁLCULO DINÁMICO DE CORTES, RESALTADO INDIVIDUAL Y BOM
+    // =========================================================================
+    function computePipeTotals() {
+      const sums = { '1 1/2"': 0, '1"': 0, '1/2"': 0 };
+      for (const c of pipeCuts) {
+        if (sums[c.diam] !== undefined) sums[c.diam] += c.cutCm;
+      }
+      const result = {};
+      for (const [diam, cm] of Object.entries(sums)) {
+        const meters = Number(((cm / 100) * 1.1).toFixed(2)); // +10% holgura
+        const sticks = Math.max(1, Math.ceil(meters / 4));
+        result[diam] = { rawMeters: Number((cm / 100).toFixed(2)), meters, sticks };
+      }
+      return result;
+    }
+
+    function buildCutsUI() {
+      cutsGroupedList.innerHTML = '';
+
+      // Ordenar por diámetro (1 1/2", 1", 1/2") y asignar IDs secuenciales sin saltos
+      const diamOrder = { '1 1/2"': 0, '1"': 1, '1/2"': 2 };
+      pipeCuts.sort((a, b) => (diamOrder[a.diam] ?? 9) - (diamOrder[b.diam] ?? 9));
+      pipeCuts.forEach((item, idx) => {
+        item.id = `T${idx + 1}`;
+      });
+
+      const groups = [
+        { diam: '1 1/2"', title: 'Tubos de 1 1/2" (gruesos)', accent: 'text-sky-300' },
+        { diam: '1"',     title: 'Tubos de 1" (medianos)', accent: 'text-amber-300' },
+        { diam: '1/2"',   title: 'Tubos de 1/2" (delgados)', accent: 'text-slate-300' }
+      ];
+
+      for (const grp of groups) {
+        const items = pipeCuts.filter((c) => c.diam === grp.diam);
+        if (items.length === 0) continue;
+
+        const section = document.createElement('div');
+        section.className = 'space-y-1.5';
+
+        const heading = document.createElement('h3');
+        heading.className = `text-xs font-bold uppercase tracking-wider px-1 ${grp.accent}`;
+        heading.textContent = grp.title;
+        section.appendChild(heading);
+
+        const list = document.createElement('div');
+        list.className = 'space-y-1.5';
+
+        for (const item of items) {
+          const row = document.createElement('div');
+          row.dataset.cutId = item.id;
+          row.className = 'cut-row flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-900/75 border border-white/10 hover:border-sky-400/50 cursor-pointer transition-colors';
+          row.innerHTML = `
+            <div class="min-w-0">
+              <span class="font-bold ${grp.accent} mr-1.5">${item.id}</span>
+              <span class="text-[13px] text-slate-200">${item.name}</span>
+            </div>
+            <div class="text-[15px] font-bold text-white whitespace-nowrap shrink-0">${item.cutCm} cm</div>
+          `;
+          row.addEventListener('click', () => selectCut(item.id));
+          list.appendChild(row);
+        }
+
+        section.appendChild(list);
+        cutsGroupedList.appendChild(section);
+      }
+
+      // Resumen automático de compra
+      const totals = computePipeTotals();
+      cutsSummaryCards.innerHTML = `
+        <div class="text-xs font-bold text-sky-200">Total de tubo a comprar (tramos de 4 m con 10% extra)</div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-2 rounded-xl bg-slate-950/60 border border-white/10">
+            <div class="text-[11px] font-bold text-sky-300">1 1/2"</div>
+            <div class="text-sm font-extrabold text-white">${totals['1 1/2"'].meters} m</div>
+            <div class="text-[10px] text-slate-400">${totals['1 1/2"'].sticks} tramo(s) 4m</div>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-950/60 border border-white/10">
+            <div class="text-[11px] font-bold text-amber-300">1"</div>
+            <div class="text-sm font-extrabold text-white">${totals['1"'].meters} m</div>
+            <div class="text-[10px] text-slate-400">${totals['1"'].sticks} tramo(s) 4m</div>
+          </div>
+          <div class="p-2 rounded-xl bg-slate-950/60 border border-white/10">
+            <div class="text-[11px] font-bold text-slate-300">1/2"</div>
+            <div class="text-sm font-extrabold text-white">${totals['1/2"'].meters} m</div>
+            <div class="text-[10px] text-slate-400">${totals['1/2"'].sticks} tramo(s) 4m</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function selectCut(cutId) {
+      if (cutId && cutId === selectedCutId) {
+        cutId = null;
+      }
+
+      selectedCutId = cutId;
+
+      if (cutId) {
+        selectedPartId = null;
+        labelCard.classList.remove('visible');
+
+        const item = pipeCuts.find((c) => c.id === cutId);
+        if (item) {
+          const ringScale = (item.radius * 1.40) / 0.025;
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), item.dir);
+
+          cutRingStart.position.copy(item.start);
+          cutRingStart.quaternion.copy(q);
+          cutRingStart.scale.setScalar(ringScale);
+
+          cutRingEnd.position.copy(item.end);
+          cutRingEnd.quaternion.copy(q);
+          cutRingEnd.scale.setScalar(ringScale);
+
+          cutMarkersGroup.visible = true;
+
+          calloutCode.textContent = item.id;
+          calloutLength.textContent = `${item.cutCm} cm`;
+          calloutName.textContent = item.name;
+          calloutDiam.textContent = `${item.diam} • Corte real`;
+        }
+      } else if (cutMarkersGroup) {
+        cutMarkersGroup.visible = false;
+      }
+
+      cutsGroupedList.querySelectorAll('.cut-row').forEach((r) => {
+        const isActive = r.dataset.cutId === selectedCutId;
+        r.classList.toggle('bg-sky-500/25', isActive);
+        r.classList.toggle('border-sky-400', isActive);
+        r.classList.toggle('border-white/10', !isActive);
+      });
+
+      const showCallout = Boolean(isAssemblyMode && selectedCutId);
+      annotationsLayer.classList.toggle('hidden', !showCallout);
+      activeCutCallout.classList.toggle('hidden', !showCallout);
+      updateMaterialsHighlight(clock.getElapsedTime());
+    }
+
+    function updateProjectedCallout() {
+      if (!isAssemblyMode || !selectedCutId) return;
+      const item = pipeCuts.find((c) => c.id === selectedCutId);
+      if (!item) return;
+
+      tempProjVec.copy(item.midPoint);
+      tempProjVec.project(camera);
+
+      if (tempProjVec.z > 1) {
+        activeCutCallout.style.opacity = '0';
+        return;
+      }
+
+      const x = (tempProjVec.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-tempProjVec.y * 0.5 + 0.5) * window.innerHeight;
+      activeCutCallout.style.opacity = '1';
+      activeCutCallout.style.left = `${x}px`;
+      activeCutCallout.style.top = `${y}px`;
+    }
+
+    // Lista de Materiales (BOM) interactiva
+    let bomItemsData = [];
+    const bomCheckedSet = new Set();
+
+    function buildBomPanel() {
+      const totals = computePipeTotals();
+
+      bomItemsData = [
+        {
+          id: 'bom_manifold',
+          qty: '1 pza',
+          name: 'Manifold de acero inoxidable',
+          note: 'Incluye tubo 6"×90 cm doble cámara (60/30), niples, 2 bridas ciegas 2" y 2 ménsulas',
+          partId: 'tubo_principal'
+        },
+        {
+          id: 'bom_tubo_15',
+          qty: `${totals['1 1/2"'].sticks} tramo(s)`,
+          name: `Tubo Tuboplus PPR 1 1/2" (tramo 4 m)`,
+          note: `Requerido aprox. ${totals['1 1/2"'].meters} m con 10% holgura`,
+          partId: 'tuberia_1_5'
+        },
+        {
+          id: 'bom_tubo_10',
+          qty: `${totals['1"'].sticks} tramo`,
+          name: `Tubo Tuboplus PPR 1" (tramo 4 m)`,
+          note: `Requerido aprox. ${totals['1"'].meters} m con 10% holgura`,
+          partId: 'tuberia_1'
+        },
+        {
+          id: 'bom_tubo_05',
+          qty: `${totals['1/2"'].sticks} tramo`,
+          name: `Tubo Tuboplus PPR 1/2" (tramo 4 m)`,
+          note: `Requerido aprox. ${totals['1/2"'].meters} m con 10% holgura`,
+          partId: 'tuberia_0_5'
+        },
+        {
+          id: 'bom_valv_15',
+          qty: '8 pzas',
+          name: 'Válvulas de esfera desmontables Tuboplus 1 1/2"',
+          note: '2 entradas manifold, 3 salidas medidores, 2 presurizador y 1 Bypass',
+          partId: 'valvulas_1_5'
+        },
+        {
+          id: 'bom_valv_10',
+          qty: '2 pzas',
+          name: 'Válvulas de esfera desmontables Tuboplus 1"',
+          note: '1 para manómetro y 1 para vaso de expansión',
+          partId: 'valvulas_1'
+        },
+        {
+          id: 'bom_valv_05',
+          qty: '1 pza',
+          name: 'Válvula de esfera desmontable Tuboplus 1/2"',
+          note: 'Salida inferior izquierda a medidor 1/2"',
+          partId: 'valvula_0_5'
+        },
+        {
+          id: 'bom_conn_15',
+          qty: '10 pzas',
+          name: 'Conectores Roscados de Transición Tuboplus 1 1/2"',
+          note: '2 entradas manifold, 3 salidas manifold, 3 medidores 1 1/2" y 2 presurizador',
+          partId: 'conectores_1_5'
+        },
+        {
+          id: 'bom_conn_10',
+          qty: '3 pzas',
+          name: 'Conectores Roscados de Transición Tuboplus 1"',
+          note: '1 niple lateral manifold, 1 base manómetro y 1 vaso de expansión',
+          partId: 'conectores_1'
+        },
+        {
+          id: 'bom_conn_05',
+          qty: '2 pzas',
+          name: 'Conectores Roscados de Transición Tuboplus 1/2"',
+          note: '1 salida inferior manifold y 1 entrada medidor 1/2"',
+          partId: 'conectores_0_5'
+        },
+        {
+          id: 'bom_codos_90_15',
+          qty: '5 pzas',
+          name: 'Codos 90° Tuboplus 1 1/2"',
+          note: 'Circuito superior y descarga de presurizador',
+          partId: 'codos_1_5'
+        },
+        {
+          id: 'bom_codos_45_15',
+          qty: '4 pzas',
+          name: 'Codos 45° Tuboplus 1 1/2"',
+          note: 'Puente rígido trasero sobre el manifold',
+          partId: 'codos_1_5'
+        },
+        {
+          id: 'bom_tes_15',
+          qty: '3 pzas',
+          name: 'T\'s Tuboplus 1 1/2"',
+          note: '1 cabezal superior y 2 en puente de Bypass',
+          partId: 'tes_1_5'
+        },
+        {
+          id: 'bom_te_10',
+          qty: '1 pza',
+          name: 'T Tuboplus 1"',
+          note: 'Derivación a manómetro y vaso de expansión',
+          partId: 'te_1'
+        },
+        {
+          id: 'bom_codo_10',
+          qty: '1 pza',
+          name: 'Codo 90° Tuboplus 1"',
+          note: 'Giro horizontal hacia el frente al vaso de expansión',
+          partId: 'codo_1'
+        },
+        {
+          id: 'bom_bushing',
+          qty: '1 pza',
+          name: 'Reducción Bushing latón 1" × 1/4" NPT',
+          note: 'Adaptación de conector 1" al manómetro',
+          partId: 'bushing'
+        },
+        {
+          id: 'bom_med_15',
+          qty: '3 pzas',
+          name: 'Medidores de agua 1 1/2"',
+          note: 'Salidas inferiores principales',
+          partId: 'medidores_1_5'
+        },
+        {
+          id: 'bom_med_05',
+          qty: '1 pza',
+          name: 'Medidor de agua 1/2"',
+          note: 'Salida inferior izquierda',
+          partId: 'medidor_0_5'
+        },
+        {
+          id: 'bom_vaso',
+          qty: '1 pza',
+          name: 'Vaso de expansión de 4 litros',
+          note: 'Conexión horizontal 1" en cámara de 60 cm',
+          partId: 'vaso_expansion'
+        },
+        {
+          id: 'bom_mano',
+          qty: '1 pza',
+          name: 'Manómetro de presión 1/4" NPT',
+          note: 'Lectura de presión en línea presurizada',
+          partId: 'manometro'
+        },
+        {
+          id: 'bom_pres',
+          qty: '1 pza',
+          name: 'Presurizador 1 1/2"',
+          note: 'Bomba presurizadora principal',
+          partId: 'presurizador'
+        },
+        {
+          id: 'bom_teflon',
+          qty: '3 rollos',
+          name: 'Cinta teflón de alta densidad y taquetes 3/8"',
+          note: 'Sellado de roscas y fijación de ménsulas',
+          partId: null
+        }
+      ];
+
+      bomListContainer.innerHTML = '';
+      for (const item of bomItemsData) {
+        const card = document.createElement('div');
+        card.className = 'flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/75 border border-white/10 transition-colors';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'mt-1 accent-sky-400 w-4 h-4 rounded cursor-pointer shrink-0';
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) bomCheckedSet.add(item.id);
+          else bomCheckedSet.delete(item.id);
+          card.classList.toggle('opacity-55', checkbox.checked);
+          updateBomProgress();
+        });
+
+        const info = document.createElement('div');
+        info.className = 'flex-1 min-w-0';
+        info.innerHTML = `
+          <div class="flex items-baseline gap-1.5 flex-wrap">
+            <span class="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-300 font-bold text-[11px] whitespace-nowrap">${item.qty}</span>
+            <span class="font-semibold text-slate-100 leading-snug">${item.name}</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-snug mt-1">${item.note}</p>
+        `;
+
+        card.appendChild(checkbox);
+        card.appendChild(info);
+
+        if (item.partId) {
+          const btnVer = document.createElement('button');
+          btnVer.type = 'button';
+          btnVer.textContent = 'Ver 3D';
+          btnVer.className = 'px-2 py-1 rounded-lg bg-white/5 hover:bg-sky-500/25 border border-white/10 hover:border-sky-400/50 text-sky-300 text-[10px] font-semibold whitespace-nowrap shrink-0 transition-colors';
+          btnVer.addEventListener('click', () => {
+            selectPart(item.partId);
+            if (window.innerWidth < 1024) setBomOpen(false);
+          });
+          card.appendChild(btnVer);
+        }
+
+        bomListContainer.appendChild(card);
+      }
+
+      updateBomProgress();
+    }
+
+    function updateBomProgress() {
+      const total = bomItemsData.length;
+      const done = bomCheckedSet.size;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      bomProgressText.textContent = `${done} / ${total} marcados`;
+      bomProgressPct.textContent = `${pct}%`;
+      bomProgressBar.style.width = `${pct}%`;
+    }
+
+    function copyBomToClipboard() {
+      const lines = ['*LISTA DE MATERIALES — MANIFOLD 90 CM TUBOPLUS*', ''];
+      for (const item of bomItemsData) {
+        const mark = bomCheckedSet.has(item.id) ? '✅' : '⬜';
+        lines.push(`${mark} *${item.qty}* — ${item.name} (${item.note})`);
+      }
+      const text = lines.join('\n');
+
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Lista copiada para WhatsApp');
+      } catch (e) {
+        showToast('No se pudo copiar automáticamente');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.style.opacity = '0';
+      }, 2200);
+    }
+
+    // =========================================================================
+    // 6. ESCENA, CÁMARA, LUCES Y CONTROLES
+    // =========================================================================
+    function getResponsiveCameraDistance() {
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      if (aspect < 0.72) return 4.10;
+      if (aspect < 1.05) return 3.15;
+      return 2.48;
+    }
+
+    function computeCameraPose(rear = false) {
+      const dist = getResponsiveCameraDistance();
+      if (rear) return new THREE.Vector3(-0.25, 0.34, -dist);
+      return new THREE.Vector3(0.28, 0.28, dist);
+    }
+
+    function initScene() {
+      scene = new THREE.Scene();
+
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      camera = new THREE.PerspectiveCamera(40, aspect, 0.02, 50);
+      const initialPos = computeCameraPose(false);
+      camera.position.copy(initialPos);
+      targetCamPos.copy(initialPos);
+
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      container.appendChild(renderer.domElement);
+
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+
+      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.48));
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
+      keyLight.position.set(2.6, 3.8, 3.0);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.95);
+      rimLight.position.set(-2.8, 1.6, -2.8);
+      scene.add(rimLight);
+
+      const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.60);
+      fillLight.position.set(0, -2.8, 2.0);
+      scene.add(fillLight);
+
+      gridHelper = new THREE.GridHelper(5.4, 54, 0x3b4252, 0x222733);
+      gridHelper.position.y = -0.64;
+      gridHelper.material.opacity = 0.55;
+      gridHelper.material.transparent = true;
+      scene.add(gridHelper);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.copy(defaultTarget);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.065;
+      controls.rotateSpeed = 0.85;
+      controls.zoomSpeed = 0.95;
+      controls.panSpeed = 0.75;
+      controls.minDistance = 0.42;
+      controls.maxDistance = 7.5;
+      controls.maxPolarAngle = Math.PI;
+      controls.update();
+
+      controls.addEventListener('start', () => {
+        isAnimatingCamera = false;
+      });
+
+      buildCompleteSystem();
+
+      // Anillos marcadores luminosos para el corte seleccionado
+      cutMarkersGroup = new THREE.Group();
+      cutMarkersGroup.visible = false;
+      const ringGeo = new THREE.TorusGeometry(0.025, 0.0042, 16, 40);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 1.35,
+        roughness: 0.2,
+        metalness: 0.1
+      });
+      cutRingStart = new THREE.Mesh(ringGeo, ringMat);
+      cutRingEnd = new THREE.Mesh(ringGeo, ringMat);
+      cutMarkersGroup.add(cutRingStart, cutRingEnd);
+      scene.add(cutMarkersGroup);
+
+      buildCutsUI();
+      buildBomPanel();
+    }
+
+    // =========================================================================
+    // 7. INTERACCIÓN, PANELES Y RAYCASTING
+    // =========================================================================
+    function setBomOpen(enabled) {
+      isBomOpen = enabled;
+      btnBom.setAttribute('aria-pressed', String(enabled));
+      btnBom.classList.toggle('border-sky-400/70', enabled);
+      btnBom.classList.toggle('bg-sky-500/20', enabled);
+      bomDrawer.classList.toggle('drawer-closed', !enabled);
+      if (enabled) {
+        if (isAssemblyMode) setAssemblyMode(false);
+        if (window.innerWidth < 1024) selectPart(null);
+      }
+    }
+
+    function setAssemblyMode(enabled) {
+      isAssemblyMode = enabled;
+      btnAssemblyGuide.setAttribute('aria-pressed', String(enabled));
+      btnAssemblyGuide.classList.toggle('border-sky-400/70', enabled);
+      btnAssemblyGuide.classList.toggle('bg-sky-500/20', enabled);
+      assemblyDrawer.classList.toggle('drawer-closed', !enabled);
+      if (enabled) {
+        if (isBomOpen) setBomOpen(false);
+        if (window.innerWidth < 1024) selectPart(null);
+      } else if (selectedCutId !== null) {
+        selectCut(null);
+      }
+    }
+
+    function switchTab(tabId) {
+      if (tabId !== 'cortes' && selectedCutId !== null) {
+        selectCut(null);
+      }
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const isActive = btn.dataset.tab === tabId;
+        btn.classList.toggle('bg-sky-500/20', isActive);
+        btn.classList.toggle('text-sky-300', isActive);
+        btn.classList.toggle('border-sky-400/50', isActive);
+        btn.classList.toggle('text-slate-300', !isActive);
+        btn.classList.toggle('border-white/10', !isActive);
+      });
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.toggle('hidden', panel.id !== `tab-${tabId}`);
+      });
+    }
+
+    function setXrayMode(enabled) {
+      isXrayMode = enabled;
+      btnXray.setAttribute('aria-pressed', String(enabled));
+      btnXray.classList.toggle('border-sky-400/60', enabled);
+      btnXray.classList.toggle('text-sky-300', enabled);
+      btnXray.classList.toggle('bg-sky-500/20', enabled);
+
+      mainTubeMaterial.transparent = enabled;
+      mainTubeMaterial.opacity = enabled ? 0.24 : 1.0;
+      mainTubeMaterial.depthWrite = !enabled;
+      mainTubeMaterial.needsUpdate = true;
+
+      internalBaffleMaterial.color.setHex(enabled ? 0x38bdf8 : 0xcbd5e1);
+      internalBaffleMaterial.emissive.setHex(enabled ? 0x0284c7 : 0x000000);
+      internalBaffleMaterial.emissiveIntensity = enabled ? 0.55 : 0;
+      internalGuidesGroup.visible = enabled;
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let isPointerTracking = false;
+    const CLICK_DRAG_THRESHOLD_PX = 6;
+
+    function getIntersectedPartId(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hits = raycaster.intersectObjects(interactableMeshes, false);
+      return hits.length > 0 ? (hits[0].object.userData.partId || null) : null;
+    }
+
+    function updateMaterialsHighlight(elapsedTime = 0) {
+      const pulse = 0.42 + Math.sin(elapsedTime * 3.6) * 0.08;
+      for (const [partId, mats] of Object.entries(partMaterialsMap)) {
+        for (const mat of mats) {
+          if (partId === selectedPartId) {
+            mat.emissive.setHex(COLORS.selectEmissive);
+            mat.emissiveIntensity = pulse;
+          } else if (partId === hoveredPartId) {
+            mat.emissive.setHex(COLORS.hoverEmissive);
+            mat.emissiveIntensity = 0.16;
+          } else {
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          }
+        }
+      }
+
+      if (selectedCutId) {
+        const activeCut = pipeCuts.find((c) => c.id === selectedCutId);
+        if (activeCut && activeCut.mat) {
+          activeCut.mat.emissive.setHex(0x38bdf8);
+          activeCut.mat.emissiveIntensity = 0.78 + Math.sin(elapsedTime * 4.2) * 0.16;
+        }
+      }
+    }
+
+    function selectPart(partId) {
+      if (selectedCutId !== null) {
+        selectCut(null);
+      }
+      selectedPartId = partId;
+      updateMaterialsHighlight(clock.getElapsedTime());
+
+      if (partId && PARTS_META[partId]) {
+        const meta = PARTS_META[partId];
+        labelTitle.textContent = meta.title;
+        labelDesc.textContent = meta.desc;
+
+        labelBadges.innerHTML = '';
+        for (const b of meta.badges) {
+          const span = document.createElement('span');
+          span.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-400/15 text-sky-300 border border-sky-400/35 whitespace-nowrap';
+          span.textContent = b;
+          labelBadges.appendChild(span);
+        }
+        labelCard.classList.add('visible');
+      } else {
+        labelCard.classList.remove('visible');
+      }
+    }
+
+    function setupInteractionEvents() {
+      const domEl = renderer.domElement;
+
+      domEl.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        pointerDownPos.x = e.clientX;
+        pointerDownPos.y = e.clientY;
+        isPointerTracking = true;
+      });
+
+      domEl.addEventListener('pointerup', (e) => {
+        if (!isPointerTracking) return;
+        isPointerTracking = false;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (dist < CLICK_DRAG_THRESHOLD_PX) {
+          const hitPartId = getIntersectedPartId(e.clientX, e.clientY);
+          selectPart(hitPartId);
+        }
+      });
+
+      domEl.addEventListener('pointercancel', () => {
+        isPointerTracking = false;
+      });
+
+      domEl.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        if (e.buttons !== 0) {
+          if (hoveredPartId !== null) {
+            hoveredPartId = null;
+            container.classList.remove('pointer-hover');
+          }
+          return;
+        }
+        const hitPartId = getIntersectedPartId(e.clientX, e.clientY);
+        if (hitPartId !== hoveredPartId) {
+          hoveredPartId = hitPartId;
+          container.classList.toggle('pointer-hover', hitPartId !== null);
+        }
+      });
+
+      domEl.addEventListener('pointerleave', () => {
+        hoveredPartId = null;
+        container.classList.remove('pointer-hover');
+      });
+
+      btnBom.addEventListener('click', () => setBomOpen(!isBomOpen));
+      btnCloseBom.addEventListener('click', () => setBomOpen(false));
+      btnCopyBom.addEventListener('click', copyBomToClipboard);
+
+      btnAssemblyGuide.addEventListener('click', () => setAssemblyMode(!isAssemblyMode));
+      btnCloseDrawer.addEventListener('click', () => setAssemblyMode(false));
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      btnXray.addEventListener('click', () => setXrayMode(!isXrayMode));
+
+      btnFlipView.addEventListener('click', () => {
+        isRearView = !isRearView;
+        targetCamPos.copy(computeCameraPose(isRearView));
+        targetLookAt.copy(defaultTarget);
+        isAnimatingCamera = true;
+      });
+
+      btnToggleGrid.addEventListener('click', () => {
+        gridHelper.visible = !gridHelper.visible;
+        btnToggleGrid.setAttribute('aria-pressed', String(gridHelper.visible));
+        btnToggleGrid.classList.toggle('text-sky-400', gridHelper.visible);
+        btnToggleGrid.classList.toggle('border-sky-400/40', gridHelper.visible);
+        btnToggleGrid.classList.toggle('text-slate-400', !gridHelper.visible);
+      });
+
+      btnResetView.addEventListener('click', () => {
+        isRearView = false;
+        targetCamPos.copy(computeCameraPose(false));
+        targetLookAt.copy(defaultTarget);
+        isAnimatingCamera = true;
+      });
+
+      btnCloseLabel.addEventListener('click', () => selectPart(null));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (selectedCutId !== null) selectCut(null);
+          else if (selectedPartId !== null) selectPart(null);
+          else if (isBomOpen) setBomOpen(false);
+          else if (isAssemblyMode) setAssemblyMode(false);
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        const width = window.innerWidth;
+        const height = Math.max(window.innerHeight, 1);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(width, height);
+      });
+    }
+
+    // =========================================================================
+    // 8. BUCLE PRINCIPAL DE RENDERIZADO
+    // =========================================================================
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      if (tinacoArrowGroup) {
+        tinacoArrowGroup.position.y = Math.sin(elapsed * 3.2) * 0.012;
+      }
+
+      if (isAnimatingCamera) {
+        camera.position.lerp(targetCamPos, 0.1);
+        controls.target.lerp(targetLookAt, 0.1);
+        if (
+          camera.position.distanceTo(targetCamPos) < 0.008 &&
+          controls.target.distanceTo(targetLookAt) < 0.008
+        ) {
+          camera.position.copy(targetCamPos);
+          controls.target.copy(targetLookAt);
+          isAnimatingCamera = false;
+        }
+      }
+
+      controls.update();
+      updateMaterialsHighlight(elapsed);
+      renderer.render(scene, camera);
+      updateProjectedCallout();
+    }
+
+    window.addEventListener('load', () => {
+      try {
+        initScene();
+        setupInteractionEvents();
+        animate();
+
+        requestAnimationFrame(() => {
+          loader.style.opacity = '0';
+          setTimeout(() => {
+            loader.style.display = 'none';
+          }, 300);
+        });
+      } catch (err) {
+        console.error('Error al inicializar el visor 3D:', err);
+        loader.innerHTML =
+          '<p class="text-sm text-rose-400 px-6 text-center">No se pudo inicializar WebGL en este navegador.</p>';
+      }
+    });
+  </script>
+</body>
+</html>
