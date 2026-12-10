@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Visor 3D — Manifold Doble Cámara 90 cm (5 Salidas)</title>
+  <title>Visor 3D — Manifold 90 cm (30/60 cm y Salidas 45°)</title>
 
   <!-- Fuente Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -123,14 +123,14 @@
 </head>
 <body>
   <!-- Lienzo 3D -->
-  <div id="canvas-container" aria-label="Visor interactivo 3D de Manifold de Acero Inoxidable 90 cm">
+  <div id="canvas-container" aria-label="Visor interactivo 3D de Manifold de Acero Inoxidable 90 cm con Salidas Inclinadas">
     <canvas id="gl-canvas"></canvas>
   </div>
 
   <!-- Capa de etiquetas proyectadas para modo División interna -->
   <div id="xray-tags-layer" class="fixed inset-0 pointer-events-none z-10 hidden">
-    <div id="tag-cam-30" class="chamber-tag">Cámara 30 cm</div>
-    <div id="tag-cam-60" class="chamber-tag">Cámara 60 cm</div>
+    <div id="tag-cam-30" class="chamber-tag">Cámara 30 cm · No presurizada</div>
+    <div id="tag-cam-60" class="chamber-tag">Cámara 60 cm · Presurizada</div>
   </div>
 
   <!-- Encabezado compacto superior izquierdo -->
@@ -138,7 +138,7 @@
     <div class="flex items-center gap-2">
       <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
       <h1 class="text-xs sm:text-sm font-semibold tracking-tight text-slate-100 truncate">
-        Manifold Doble Cámara 90 cm
+        Manifold 90 cm — Salidas 45°
       </h1>
     </div>
     <p class="text-[10px] sm:text-[11px] text-slate-400 leading-snug mt-0.5">
@@ -146,9 +146,9 @@
     </p>
   </header>
 
-  <!-- Barra de controles superior derecha (solo 4 controles de vista) -->
+  <!-- Barra de controles superior derecha (4 controles de vista idénticos a la referencia) -->
   <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 flex flex-wrap justify-end items-center gap-1.5 sm:gap-2 max-w-[52vw] sm:max-w-none">
-    <!-- 1. División interna -->
+    <!-- 1. División interna (Rayos X) -->
     <button
       id="btn-xray"
       type="button"
@@ -273,43 +273,48 @@
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     // =========================================================================
-    // 1. METADATOS EXACTOS DE PIEZAS Y AGRUPACIONES (MANIFOLD 5 SALIDAS)
+    // 1. METADATOS DE PIEZAS Y AGRUPACIONES DEL MANIFOLD 90 CM (30/60 CM)
     // =========================================================================
     const PARTS_META = {
       tubo_principal: {
-        badge: 'Acero Inoxidable',
-        title: 'Tubo Principal de 6" (90 cm)',
-        desc: 'Longitud total de 90 cm dividido en dos cámaras internas: 30 cm a la izquierda (2 salidas) y 60 cm a la derecha (3 salidas), separadas por una pared sólida de acero inoxidable.'
+        badge: 'Acero Inoxidable • 90 cm totales',
+        title: 'Tubo Principal de 6" (30 cm / 60 cm)',
+        desc: 'Cuerpo de acero inoxidable de 6" y 90 cm totales dividido por una pared interna sólida en 30 cm no presurizada (izquierda) y 60 cm presurizada (derecha).'
       },
-      niples_sup: {
-        badge: 'Roscado NPT • Acero Inox.',
+      niples_sup_1_5: {
+        badge: 'Niples Roscados • Extremos',
         title: 'Alimentaciones Superiores de 1 1/2" (2 piezas)',
-        desc: '2 niples roscados de acero inoxidable de 1 1/2" en los extremos superiores para alimentar independientemente la cámara de 30 cm y la cámara de 60 cm.'
+        desc: '2 niples roscados de acero inoxidable de 1 1/2" en los extremos superiores: uno alimenta la cámara no presurizada de 30 cm y otro la cámara presurizada de 60 cm.'
       },
-      niples_inf_1_5: {
-        badge: 'Roscado NPT • Acero Inox.',
-        title: 'Salidas Inferiores Gruesas de 1 1/2" (4 piezas)',
-        desc: '4 salidas roscadas de acero inoxidable de 1 1/2": 2 en la cámara izquierda de 30 cm y 2 en la cámara derecha de 60 cm.'
+      niple_sup_0_5: {
+        badge: 'Niple Roscado • Cámara 60 cm',
+        title: 'Alimentación Intermedia de 1/2" (1 pieza)',
+        desc: 'Niple roscado vertical de acero inoxidable de 1/2" ubicado en la zona media superior de la cámara presurizada de 60 cm.'
       },
-      niple_inf_0_5: {
-        badge: 'Roscado NPT • Acero Inox.',
-        title: 'Salida Inferior Delgada de 1/2" (1 pieza)',
-        desc: 'Niple roscado de acero inoxidable de 1/2" ubicado en el extremo derecho de la cámara de 60 cm.'
+      niples_inf_vert: {
+        badge: 'Niples Roscados • Cámara 30 cm',
+        title: 'Salidas No Presurizadas de 1 1/2" (2 piezas)',
+        desc: '2 niples roscados verticales de acero inoxidable de 1 1/2" ubicados en la parte inferior de la cámara no presurizada de 30 cm.'
       },
-      niple_lat_1: {
-        badge: 'Roscado NPT • Horizontal',
-        title: 'Niple Lateral de 1" (1 pieza)',
-        desc: 'Niple roscado horizontal de acero inoxidable de 1" soldado en el centro de la tapa derecha (cámara de 60 cm).'
+      niples_ang_1_5: {
+        badge: 'Niples Roscados • 45° hacia adelante',
+        title: 'Salidas Presurizadas a 45° de 1 1/2" (2 piezas)',
+        desc: '2 niples roscados de acero inoxidable de 1 1/2" inclinados a 45° hacia adelante en la cámara presurizada de 60 cm.'
+      },
+      niple_ang_0_5: {
+        badge: 'Niple Roscado • 45° hacia adelante',
+        title: 'Salida Presurizada a 45° de 1/2" (1 pieza)',
+        desc: 'Niple roscado de acero inoxidable de 1/2" inclinado a 45° hacia adelante en el extremo derecho de la cámara presurizada de 60 cm.'
       },
       bridas: {
         badge: '4 tornillos y tuercas c/u',
         title: 'Bridas Ciegas de Limpieza 2" (2 piezas)',
-        desc: '2 bridas ciegas frontales centradas en la mitad de cada cámara (30 cm y 60 cm), sujetadas con 4 tornillos y tuercas hexagonales cada una para mantenimiento interno.'
+        desc: '2 bridas ciegas frontales de acero inoxidable (una en la cámara de 30 cm y otra en la de 60 cm) con 4 tornillos y tuercas hexagonales cada una.'
       },
       mensulas: {
-        badge: '2 barrenos c/u',
+        badge: '2 barrenos c/u • Acero Inox.',
         title: 'Ménsulas de Soporte a Pared (2 piezas)',
-        desc: '2 soportes traseros de acero inoxidable con tirante diagonal superior, cuna central y 2 barrenos pasantes cada uno para fijación con taquetes expansivos.'
+        desc: '2 soportes traseros de acero inoxidable con tirante diagonal superior, cuna central y 2 barrenos pasantes cada uno para fijación a muro.'
       }
     };
 
@@ -328,34 +333,38 @@
 
     // Dimensiones exactas en metros (1 unidad = 1 metro)
     // Eje X: -0.45 m a +0.45 m (90 cm totales)
-    // Pared divisoria interna en X = -0.15 m -> Izquierda: 30 cm (2 tubos) | Derecha: 60 cm (3 tubos)
+    // Pared divisoria interna en X = -0.15 m -> Izq: 30 cm (no presurizada) | Der: 60 cm (presurizada)
     const DIM = {
       tubeTotalLength: 0.90,
       tubeRadius: 0.084,
       dividerX: -0.15,
 
-      // 2 Alimentaciones superiores 1 1/2" (+Y)
+      // Niples 1 1/2"
       n15OuterR: 0.024,
       n15InnerR: 0.0185,
-      n15VisibleH: 0.110,
-      topNipplesX: [-0.35, 0.33],
+      n15TopH: 0.105,
+      n15BottomH: 0.105,
+      n15AngledH: 0.112,
 
-      // 4 Salidas inferiores gruesas 1 1/2" (-Y): 2 en cámara 30 cm + 2 en cámara 60 cm
-      bottomNipplesLargeX: [-0.35, -0.22, 0.01, 0.17],
-
-      // 1 Salida inferior delgada 1/2" (-Y) en extremo derecho de cámara 60 cm
+      // Niples 1/2"
       n05OuterR: 0.0108,
       n05InnerR: 0.0074,
-      n05VisibleH: 0.110,
-      bottomNippleSmallX: 0.33,
+      n05TopH: 0.112,
+      n05AngledH: 0.108,
 
-      // 1 Niple lateral derecho horizontal 1" (+X) en centro de tapa derecha
-      n10OuterR: 0.017,
-      n10InnerR: 0.0125,
-      n10VisibleH: 0.100,
+      // Alimentaciones superiores (+Y): 2 de 1 1/2" en extremos + 1 de 1/2" en cámara de 60 cm
+      topNipples15X: [-0.34, 0.33],
+      topNipple05X: -0.045,
 
-      // 2 Bridas ciegas de limpieza 2" al frente (+Z), centradas en cada cámara
-      flangesX: [-0.30, 0.15],
+      // 2 Salidas verticales inferiores (-Y) de 1 1/2" en parte no presurizada (30 cm)
+      bottomVerticalX: [-0.33, -0.215],
+
+      // 3 Salidas a 45° hacia adelante (-Y, +Z) en parte presurizada (60 cm): 2 de 1 1/2" y 1 de 1/2"
+      angledLargeX: [0.005, 0.255],
+      angledSmallX: 0.352,
+
+      // 2 Bridas ciegas de limpieza 2" al frente (+Z): 1 en cámara de 30 cm y 1 en cámara de 60 cm
+      flangesX: [-0.295, 0.13],
       flangeNozzleOuterR: 0.030,
       flangeNozzleInnerR: 0.024,
       flangeOuterR: 0.068,
@@ -363,8 +372,8 @@
       flangeBoltHoleR: 0.0082,
       flangeRaisedFaceR: 0.037,
 
-      // 2 Ménsulas posteriores (-Z) con el diseño exacto de referencia, libres de interferencias
-      bracketsX: [-0.285, 0.25],
+      // 2 Ménsulas posteriores (-Z) con diseño exacto de referencia, libres de interferencias
+      bracketsX: [-0.185, 0.215],
       bracketWidth: 0.052,
       bracketThickness: 0.012,
       bracketTopY: 0.26,
@@ -406,9 +415,9 @@
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3().copy(defaultTarget);
 
-    // Puntos 3D para proyección de etiquetas de cámara en modo Rayos X
-    const posCam30 = new THREE.Vector3(-0.30, 0.135, 0);
-    const posCam60 = new THREE.Vector3(0.15, 0.135, 0);
+    // Puntos 3D para proyección de etiquetas de cámara en modo División interna
+    const posCam30 = new THREE.Vector3(-0.30, 0.14, 0);
+    const posCam60 = new THREE.Vector3(0.15, 0.14, 0);
     const tempProjVec = new THREE.Vector3();
 
     // Mallas interactuables y registro de materiales por grupo lógico
@@ -418,6 +427,9 @@
       partMaterialsMap[key] = [];
     }
 
+    /**
+     * Crea un material metálico estándar y lo registra bajo su partId para resaltado grupal.
+     */
     function createPartMaterial(partId, opts = {}) {
       const mat = new THREE.MeshStandardMaterial({
         color: opts.color ?? COLORS.steelMain,
@@ -590,9 +602,6 @@
       return geo;
     }
 
-    /**
-     * Placa vertical trasera de la ménsula (idéntica al diseño de referencia).
-     */
     function createWallBracketPlateGeometry() {
       const halfW = DIM.bracketWidth / 2;
       const topY = DIM.bracketTopY;
@@ -631,9 +640,6 @@
       return geo;
     }
 
-    /**
-     * Tirante diagonal superior de la ménsula (idéntico al diseño de referencia).
-     */
     function createDiagonalBraceGeometry() {
       const zPlate = DIM.bracketFrontZ;
       const braceThicknessX = 0.020;
@@ -712,13 +718,13 @@
     }
 
     // =========================================================================
-    // 4. ENSAMBLAJE DEL MANIFOLD (30 CM IZQ / 60 CM DER · 5 SALIDAS)
+    // 4. ENSAMBLAJE DEL MANIFOLD 90 CM (30 CM NO PRES. / 60 CM PRES. A 45°)
     // =========================================================================
     function buildManifold() {
       const root = new THREE.Group();
       scene.add(root);
 
-      // 1. TUBO PRINCIPAL DE 6" (90 cm) + PARED INTERNA EN X = -0.15 m
+      // 1. TUBO PRINCIPAL DE 6" (90 cm) + CORDÓN Y PARED INTERNA EN X = -0.15 m
       mainTubeMaterial = createPartMaterial('tubo_principal', {
         color: COLORS.steelMain,
         metalness: 0.85,
@@ -730,7 +736,7 @@
       );
       root.add(registerMesh(mainTubeMesh, 'tubo_principal'));
 
-      // Cordón de soldadura perimetral exterior en X = -0.15 m
+      // Cordón de soldadura perimetral exterior marcando la división 30 cm / 60 cm
       const seamWeldMat = createPartMaterial('tubo_principal', {
         color: COLORS.steelWeld,
         metalness: 0.84,
@@ -761,91 +767,125 @@
       baffleMesh.position.set(DIM.dividerX, 0, 0);
       root.add(baffleMesh);
 
-      // 2. ALIMENTACIONES SUPERIORES ROSCADAS DE 1 1/2" (X = -0.35 y X = +0.33)
-      const matTopNipples = createPartMaterial('niples_sup', {
+      // 2. ALIMENTACIONES SUPERIORES EN EXTREMOS (+Y): 2 niples roscados 1 1/2"
+      const matTop15 = createPartMaterial('niples_sup_1_5', {
         color: COLORS.steelMain,
         metalness: 0.85,
         roughness: 0.25
       });
-      const n15Geo = createThreadedNippleGeometry({
+      const nTop15Geo = createThreadedNippleGeometry({
         outerR: DIM.n15OuterR,
         innerR: DIM.n15InnerR,
-        embedDepth: 0.024,
-        visibleHeight: DIM.n15VisibleH,
+        embedDepth: 0.026,
+        visibleHeight: DIM.n15TopH,
         threadCount: 7,
         threadLength: 0.032,
         threadDepth: 0.0014,
         weldRadius: 0.0036
       });
 
-      for (const tx of DIM.topNipplesX) {
-        const mesh = new THREE.Mesh(n15Geo, matTopNipples);
+      for (const tx of DIM.topNipples15X) {
+        const mesh = new THREE.Mesh(nTop15Geo, matTop15);
         mesh.position.set(tx, DIM.tubeRadius, 0);
-        root.add(registerMesh(mesh, 'niples_sup'));
+        root.add(registerMesh(mesh, 'niples_sup_1_5'));
       }
 
-      // 3. SALIDAS INFERIORES GRUESAS ROSCADAS DE 1 1/2" (X = -0.35, -0.22, +0.01, +0.17)
-      const matBottomLarge = createPartMaterial('niples_inf_1_5', {
+      // 3. ALIMENTACIÓN INTERMEDIA SUPERIOR (+Y) EN CÁMARA PRESURIZADA 60 CM: 1 niple 1/2"
+      const matTop05 = createPartMaterial('niple_sup_0_5', {
         color: COLORS.steelMain,
         metalness: 0.85,
         roughness: 0.25
       });
-      const n15DownGeo = n15Geo.clone();
-      n15DownGeo.rotateX(Math.PI);
-
-      for (const bx of DIM.bottomNipplesLargeX) {
-        const mesh = new THREE.Mesh(n15DownGeo, matBottomLarge);
-        mesh.position.set(bx, -DIM.tubeRadius, 0);
-        root.add(registerMesh(mesh, 'niples_inf_1_5'));
-      }
-
-      // 4. SALIDA INFERIOR DELGADA ROSCADA DE 1/2" (extremo derecho X = +0.33)
-      const matBottomSmall = createPartMaterial('niple_inf_0_5', {
-        color: COLORS.steelMain,
-        metalness: 0.85,
-        roughness: 0.25
-      });
-      const n05Geo = createThreadedNippleGeometry({
+      const nTop05Geo = createThreadedNippleGeometry({
         outerR: DIM.n05OuterR,
         innerR: DIM.n05InnerR,
-        embedDepth: 0.020,
-        visibleHeight: DIM.n05VisibleH,
+        embedDepth: 0.022,
+        visibleHeight: DIM.n05TopH,
         threadCount: 7,
         threadLength: 0.026,
         threadDepth: 0.0009,
         weldRadius: 0.0024,
         radialSegments: 36
       });
-      n05Geo.rotateX(Math.PI);
+      const topSmallMesh = new THREE.Mesh(nTop05Geo, matTop05);
+      topSmallMesh.position.set(DIM.topNipple05X, DIM.tubeRadius, 0);
+      root.add(registerMesh(topSmallMesh, 'niple_sup_0_5'));
 
-      const smallNippleMesh = new THREE.Mesh(n05Geo, matBottomSmall);
-      smallNippleMesh.position.set(DIM.bottomNippleSmallX, -DIM.tubeRadius, 0);
-      root.add(registerMesh(smallNippleMesh, 'niple_inf_0_5'));
-
-      // 5. NIPLE LATERAL DERECHO ROSCADO DE 1" (X = +0.45, Y = 0, Z = 0)
-      const matLateral1 = createPartMaterial('niple_lat_1', {
+      // 4. SALIDAS VERTICALES INFERIORES (-Y) EN CÁMARA 30 CM: 2 niples roscados 1 1/2"
+      const matBottomVert = createPartMaterial('niples_inf_vert', {
         color: COLORS.steelMain,
         metalness: 0.85,
         roughness: 0.25
       });
-      const n10Geo = createThreadedNippleGeometry({
-        outerR: DIM.n10OuterR,
-        innerR: DIM.n10InnerR,
-        embedDepth: 0.024,
-        visibleHeight: DIM.n10VisibleH,
+      const nBottomVertGeo = createThreadedNippleGeometry({
+        outerR: DIM.n15OuterR,
+        innerR: DIM.n15InnerR,
+        embedDepth: 0.026,
+        visibleHeight: DIM.n15BottomH,
         threadCount: 7,
-        threadLength: 0.028,
-        threadDepth: 0.0011,
-        weldRadius: 0.0030,
-        radialSegments: 40
+        threadLength: 0.032,
+        threadDepth: 0.0014,
+        weldRadius: 0.0036
       });
-      n10Geo.rotateZ(-Math.PI / 2);
+      nBottomVertGeo.rotateX(Math.PI);
 
-      const lateralNippleMesh = new THREE.Mesh(n10Geo, matLateral1);
-      lateralNippleMesh.position.set(DIM.tubeTotalLength / 2, 0, 0);
-      root.add(registerMesh(lateralNippleMesh, 'niple_lat_1'));
+      for (const bx of DIM.bottomVerticalX) {
+        const mesh = new THREE.Mesh(nBottomVertGeo, matBottomVert);
+        mesh.position.set(bx, -DIM.tubeRadius, 0);
+        root.add(registerMesh(mesh, 'niples_inf_vert'));
+      }
 
-      // 6. BRIDAS CIEGAS DE LIMPIEZA 2" (X = -0.30 y +0.15)
+      // 5. SALIDAS A 45° HACIA ADELANTE (-Y, +Z) EN CÁMARA 60 CM: 2 niples de 1 1/2"
+      const matAngled15 = createPartMaterial('niples_ang_1_5', {
+        color: COLORS.steelMain,
+        metalness: 0.85,
+        roughness: 0.25
+      });
+      const nAngled15Geo = createThreadedNippleGeometry({
+        outerR: DIM.n15OuterR,
+        innerR: DIM.n15InnerR,
+        embedDepth: 0.026,
+        visibleHeight: DIM.n15AngledH,
+        threadCount: 7,
+        threadLength: 0.032,
+        threadDepth: 0.0014,
+        weldRadius: 0.0036
+      });
+
+      // Posición exacta sobre el cilindro a 45° frontal-inferior
+      const surfaceOffset45 = DIM.tubeRadius * Math.SQRT1_2;
+
+      for (const ax of DIM.angledLargeX) {
+        const mesh = new THREE.Mesh(nAngled15Geo, matAngled15);
+        mesh.position.set(ax, -surfaceOffset45, surfaceOffset45);
+        mesh.rotation.x = (3 * Math.PI) / 4;
+        root.add(registerMesh(mesh, 'niples_ang_1_5'));
+      }
+
+      // 6. SALIDA A 45° HACIA ADELANTE (-Y, +Z) EN CÁMARA 60 CM: 1 niple de 1/2"
+      const matAngled05 = createPartMaterial('niple_ang_0_5', {
+        color: COLORS.steelMain,
+        metalness: 0.85,
+        roughness: 0.25
+      });
+      const nAngled05Geo = createThreadedNippleGeometry({
+        outerR: DIM.n05OuterR,
+        innerR: DIM.n05InnerR,
+        embedDepth: 0.022,
+        visibleHeight: DIM.n05AngledH,
+        threadCount: 7,
+        threadLength: 0.026,
+        threadDepth: 0.0009,
+        weldRadius: 0.0024,
+        radialSegments: 36
+      });
+
+      const smallAngledMesh = new THREE.Mesh(nAngled05Geo, matAngled05);
+      smallAngledMesh.position.set(DIM.angledSmallX, -surfaceOffset45, surfaceOffset45);
+      smallAngledMesh.rotation.x = (3 * Math.PI) / 4;
+      root.add(registerMesh(smallAngledMesh, 'niple_ang_0_5'));
+
+      // 7. 2 BRIDAS CIEGAS DE LIMPIEZA 2" AL FRENTE (+Z): 1 en cámara 30 cm y 1 en cámara 60 cm
       const matFlange = createPartMaterial('bridas', { color: COLORS.flangeGray, metalness: 0.82, roughness: 0.34 });
       const matFlangeFace = createPartMaterial('bridas', { color: COLORS.flangeFace, metalness: 0.86, roughness: 0.26 });
       const matBolt = createPartMaterial('bridas', { color: COLORS.boltSteel, metalness: 0.86, roughness: 0.28 });
@@ -955,7 +995,7 @@
         root.add(fg);
       }
 
-      // 7. MÉNSULAS DE SOPORTE PARA MURO (X = -0.285 y +0.25) — DISEÑO EXACTO DE REFERENCIA
+      // 8. MÉNSULAS DE SOPORTE PARA MURO (X = -0.185 y +0.215) — DISEÑO EXACTO DE REFERENCIA
       const matBrackets = createPartMaterial('mensulas', {
         color: COLORS.bracketGray,
         metalness: 0.78,
@@ -1090,7 +1130,7 @@
     }
 
     // =========================================================================
-    // 6. MODO RAYOS X (DIVISIÓN INTERNA), PROYECCIÓN 2D Y RAYCASTING
+    // 6. MODO DIVISIÓN INTERNA (RAYOS X), PROYECCIÓN 2D Y RAYCASTING
     // =========================================================================
     function updateProjectedChamberTags() {
       if (!isXrayMode) return;
